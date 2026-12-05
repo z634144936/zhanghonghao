@@ -1,0 +1,19 @@
+{
+  "appId": "com.nuansunwa.app",
+  "appName": "暖孙娃",
+  "webDir": "www",
+  "server": {
+    "url": "https://nuansunwa.app.workbuddy.host",
+    "androidScheme": "https",
+    "allowNavigation": ["nuansunwa.app.workbuddy.host", "*.workbuddy.host", "*.workbuddy.cn"]
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_notify",
+      "iconColor": "#F08A3C"
+    }
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

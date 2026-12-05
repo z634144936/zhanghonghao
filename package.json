@@ -1,0 +1,24 @@
+{
+  "name": "nuansunwa",
+  "version": "1.0.0",
+  "description": "暖孙娃 · 陪爷爷奶奶的云孙娃（Capacitor Android APK）",
+  "private": true,
+  "scripts": {
+    "build:www": "node scripts/copy-web.js",
+    "cap:add": "cap add android",
+    "cap:sync": "cap sync android",
+    "build:apk": "npm run build:www && cap sync android && cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/core": "^5.7.8",
+    "@capacitor/app": "^5.0.6",
+    "@capacitor/geolocation": "^5.0.7",
+    "@capacitor/local-notifications": "^5.0.7",
+    "@capacitor/browser": "^5.1.1",
+    "@capacitor/preferences": "^5.0.7"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^5.7.8",
+    "@capacitor/android": "^5.7.8"
+  }
+}

@@ -1,0 +1,31 @@
+# ===== 敏感文件：绝对不能进公开仓库 =====
+# 本地开发服务端，内含 SenseNova 大模型 Key
+start-test-server.py
+# 本地 HTTPS 开发证书与私钥
+*.pem
+# 运行日志（可能含请求内容）
+_*.log
+_*.log.*
+
+# ===== 浏览器调试缓存（900MB+） =====
+.workbuddy/
+
+# ===== 临时文件与调试截图 =====
+_*.png
+_*.jpg
+_*.mp4
+_*.js
+__pycache__/
+*.pyc
+
+# ===== 依赖与构建产物（CI 现场生成） =====
+node_modules/
+android/
+www/
+
+# ===== WorkBuddy 本地标记 =====
+*.genie
+
+# ===== 保留：站点源码、工程配置、CI 工作流、构建说明均需入库 =====
+# index.html / css / js / assets / package.json / package-lock.json
+# capacitor.config.json / scripts / .github/workflows / APK构建说明.md

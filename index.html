@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+<title>暖孙娃 · 陪爷爷奶奶的云孙娃</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👋</text></svg>">
+<link rel="stylesheet" href="css/style.css?v=51">
+</head>
+<body>
+
+<div class="stage">
+  <div class="stage-head">
+    <div class="brand">
+      <span class="brand-mark">暖</span>
+      <div>
+        <h1>暖孙娃 <span class="ver">AI 陪伴</span></h1>
+        <p>陪爷爷奶奶说话的云孙娃 · 皓皓</p>
+      </div>
+    </div>
+    <div class="role-switch" role="tablist">
+      <button class="role-btn active" data-role="elder" role="tab">长辈端</button>
+      <button class="role-btn" data-role="family" role="tab">子女端</button>
+    </div>
+  </div>
+
+  <!-- ============ 长辈端手机 ============ -->
+  <div class="phone" id="phone-elder">
+    <div class="statusbar"><span class="status-clock">9:41</span><span class="sb-icons">▮▮▮ ⌁ ▰</span></div>
+    <div class="viewport" id="elder-viewport">
+
+      <!-- P1 欢迎页 -->
+      <section class="screen active" id="el-welcome">
+        <div class="welcome-bg">
+          <div class="welcome-photo"><img class="welcome-baby" src="assets/background/welcome_haohao.png" alt="皓皓"></div>
+          <h2 class="welcome-title">您好，我是皓皓<br>您的云孙娃</h2>
+          <p class="welcome-sub">住在手机里，陪您聊聊天</p>
+          <div class="welcome-actions">
+            <button class="btn btn-primary btn-huge" data-go="el-setup">开始认识皓皓</button>
+            <button class="btn btn-ghost btn-huge" id="welcome-voice">🔊 听听怎么用</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- P2 引导设置 -->
+      <section class="screen" id="el-setup">
+        <header class="topbar"><button class="back" data-go="el-welcome">‹ 返回</button><h3>认识一下</h3><span class="step-count" id="setup-step-count">1 / 3</span></header>
+        <div class="setup-body">
+          <div class="setup-progress"><i id="setup-bar" style="width:33%"></i></div>
+          <div class="setup-step" id="setup-s1">
+            <h2>我该怎么称呼您？</h2>
+            <p class="hint">这样皓皓才能叫您呀</p>
+            <div class="option-grid" id="call-options">
+              <button class="opt active" data-val="奶奶">奶奶</button>
+              <button class="opt" data-val="爷爷">爷爷</button>
+              <button class="opt" data-val="外婆">外婆</button>
+              <button class="opt" data-val="外公">外公</button>
+            </div>
+            <input class="big-input" id="call-custom" placeholder="也可以自己写称呼">
+          </div>
+          <div class="setup-step hidden" id="setup-s2">
+            <h2>皓皓叫什么名字？</h2>
+            <p class="hint">您可以给孙娃取个小名</p>
+            <input class="big-input text-center" id="baby-name-input" value="皓皓" maxlength="6">
+            <div class="gender-row">
+              <button class="opt active" data-gender="1">👦 男孩</button>
+              <button class="opt" data-gender="0">👧 女孩</button>
+            </div>
+          </div>
+          <div class="setup-step hidden" id="setup-s3">
+            <h2>想让皓皓说话慢一点吗？</h2>
+            <p class="hint">以后也能在设置里改</p>
+            <div class="option-grid">
+              <button class="opt active" data-speed="1">🐢 慢一点</button>
+              <button class="opt" data-speed="2">正常</button>
+            </div>
+            <div class="bind-note">
+              <b>子女绑定（可选）</b>
+              <p>绑定后，孩子们能看到您的每日简报。随时可以关掉。</p>
+              <label class="switch-row">现在绑定子女 <input type="checkbox" id="bind-check" checked><span class="switch"></span></label>
+            </div>
+          </div>
+        </div>
+        <footer class="setup-footer">
+          <button class="btn btn-ghost" id="setup-prev">上一步</button>
+          <button class="btn btn-primary" id="setup-next">下一步</button>
+        </footer>
+      </section>
+
+      <!-- P3 首页 -->
+      <section class="screen" id="el-home">
+        <div class="home-top">
+          <!-- 问候 + 时间天气 卡片 -->
+          <div class="greet-card">
+            <div class="greet-main">
+              <div class="hg-line"><span id="home-call">奶奶</span><span id="home-greet-tail">，今天好吗？</span></div>
+              <div class="home-info">
+                <span class="hi-time" id="home-time">--:--</span>
+                <span class="hi-date" id="home-date">—</span>
+                <span class="hi-weather" id="home-weather"><span class="hi-icon" id="home-weather-icon">⏳</span> <span id="home-weather-text">天气查询中…</span></span>
+              </div>
+            </div>
+            <div class="home-corner">
+              <button class="corner-btn" data-go="el-house" title="皓皓的小屋">🏠</button>
+              <button class="corner-btn" data-go="el-remind" title="提醒">⏰</button>
+            </div>
+          </div>
+
+          <!-- 适老化：今日提醒 -->
+          <button class="daily-remind" id="daily-remind" data-go="el-remind">
+            <span class="dr-icon">💊</span>
+            <span class="dr-body"><b>今日提醒</b><span id="daily-remind-text">吃药 · 喝水</span></span>
+            <span class="dr-arrow">›</span>
+          </button>
+
+          <!-- 适老化：家人消息（与子女端双向沟通） -->
+          <button class="family-msg-card" id="family-msg-card" data-go="el-family">
+            <span class="fmc-icon">💌</span>
+            <span class="fmc-body"><b>家人消息</b><span id="family-msg-preview">还没有新消息</span></span>
+            <span class="fmc-badge hidden" id="family-badge">0</span>
+            <span class="fmc-arrow">›</span>
+          </button>
+
+          <div class="home-bubble" id="home-bubble">
+            <span class="bubble-avatar"><img src="assets/expressions/base_idle.png" alt=""></span>
+            <span class="bubble-text" id="home-bubble-text">奶奶早上好呀，记得吃早饭哦～</span>
+          </div>
+          <div class="weather-alert hidden" id="weather-alert">
+            <span class="wa-icon">☔</span>
+            <span class="wa-text" id="weather-alert-text"></span>
+            <button class="wa-close" id="weather-alert-close" title="关闭提醒">×</button>
+          </div>
+          <div class="baby-stage">
+            <div class="baby-video-wrap" id="baby-character" role="button" tabindex="0" aria-label="点点皓皓，让他做动作" title="点点皓皓，看看他会做什么">
+              <video class="baby-video" id="baby-video" src="assets/video/haohao_idle_v2.mp4" autoplay loop muted playsinline></video>
+              <video class="baby-video baby-video-talk" id="baby-video-talk" src="assets/video/haohao_talk_v2.mp4" loop muted playsinline></video>
+              <video class="baby-video baby-video-expr" id="baby-video-expr" loop muted playsinline preload="auto"></video>
+              <img class="baby-expression hidden" id="baby-expression" src="assets/expressions/base_idle.png" alt="皓皓表情">
+              <div class="baby-lottie hidden" id="baby-lottie" aria-label="皓皓动画"></div>
+              <div class="baby-effects" id="baby-effects" aria-hidden="true"></div>
+              <span class="tap-hint" id="tap-hint">点点我</span>
+              <div class="expr-bar" id="expr-bar" title="点一下换表情">
+                <button data-expr="base" class="active" title="待机挥手">👋</button>
+                <button data-expr="happy" title="开心">😊</button>
+                <button data-expr="shy" title="害羞">😳</button>
+                <button data-expr="sleepy" title="犯困">😴</button>
+                <button data-expr="confused" title="疑惑">🤔</button>
+                <button data-expr="clap" title="鼓掌">👏</button>
+                <button data-expr="worried" title="担心">🥺</button>
+              </div>
+            </div>
+          </div>
+          <div class="home-status-row">
+            <div class="grow-pill" id="grow-pill">
+              <span class="pill-stage" id="stage-name">刚来家里</span>
+              <div class="pill-bar"><i id="grow-bar" style="width:6%"></i></div>
+              <span class="pill-score">❤ <b id="favor-score">0</b> · 🌱 <b id="sensible-score">0</b></span>
+            </div>
+            <button class="feed-btn" id="feed-btn" title="给皓皓吃点心">🍪 喂点心</button>
+          </div>
+        </div>
+        <!-- 底部：统一四宫格快捷入口 -->
+        <div class="home-bottom">
+          <button class="quick-card" data-go="el-chat"><span class="qc-icon qc-chat">🎤</span><span>聊天</span></button>
+          <button class="quick-card" data-go="el-family"><span class="qc-icon qc-family">💌</span><span>家人</span><i class="qc-badge hidden" id="qc-family-badge">0</i></button>
+          <button class="quick-card" data-go="el-games"><span class="qc-icon qc-game">🎮</span><span>游戏</span></button>
+          <button class="quick-card" id="sos-btn"><span class="qc-icon qc-sos">🆘</span><span>求助</span></button>
+        </div>
+      </section>
+
+      <!-- P4 聊天页 -->
+      <section class="screen" id="el-chat">
+        <header class="topbar"><button class="back" data-go="el-home">‹ 首页</button><h3>和皓皓聊天</h3><button class="mini-btn" id="chat-clear">清空</button></header>
+        <div class="chat-body" id="chat-body">
+          <div class="chat-tip">点住大麦克风，慢慢说话</div>
+          <div class="msg-row baby"><img class="msg-avatar" src="assets/expressions/base_idle.png" alt=""><div class="bubble" id="chat-init">奶奶，您今天想和皓皓聊点什么呀？</div></div>
+        </div>
+        <div class="chat-controls">
+          <div class="asr-panel hidden" id="asr-panel">
+            <div class="asr-wave"><i></i><i></i><i></i><i></i><i></i></div>
+            <span>皓皓在认真听您说…</span>
+          </div>
+          <div class="quick-panel hidden" id="quick-panel">
+            <p>您是不是想说：</p>
+            <div id="quick-list" class="quick-list"></div>
+          </div>
+          <div class="photo-preview hidden" id="photo-preview">
+            <img id="photo-thumb" alt="待发送的照片">
+            <div class="pp-body"><b>照片选好了</b><span id="photo-hint">想问皓皓什么？直接打字或说话</span></div>
+            <button class="pp-clear" id="photo-clear" title="取消照片">×</button>
+          </div>
+          <div class="input-row">
+            <button class="mic-btn" id="mic-btn">🎤<span>按住说话</span></button>
+            <button class="photo-btn" id="photo-btn" title="发照片给皓皓看">📷<span>照片</span></button>
+            <button class="type-btn" id="type-toggle">打字</button>
+          </div>
+          <div class="type-row hidden" id="type-row">
+            <input id="type-input" placeholder="在这里写字…" maxlength="80">
+            <button class="btn btn-primary" id="type-send">发送</button>
+          </div>
+          <input type="file" id="photo-input" accept="image/*" hidden>
+          <button class="chat-extra" data-go="el-memory">📖 查看皓皓记住的事</button>
+        </div>
+      </section>
+
+      <!-- P4.5 家人双向聊天（文字/语音/照片） -->
+      <section class="screen" id="el-family">
+        <header class="topbar"><button class="back" data-go="el-home">‹ 首页</button><h3>和家人说话</h3><button class="mini-btn" id="family-clear">清空</button></header>
+        <div class="family-chat-body" id="family-chat-body">
+          <div class="chat-tip">给子女留言，他们打开家属端就能看到</div>
+        </div>
+        <div class="family-compose">
+          <div class="photo-preview hidden" id="family-photo-preview">
+            <img id="family-photo-thumb" alt="待发送的照片">
+            <div class="pp-body"><b>照片选好了</b><span>点发送就发给子女</span></div>
+            <button class="pp-clear" id="family-photo-clear" title="取消照片">×</button>
+          </div>
+          <div class="family-input-row">
+            <button class="round-btn" id="family-mic-btn" title="按住说话">🎤</button>
+            <input class="family-type-input" id="family-type-input" placeholder="给子女写句话…" maxlength="200">
+            <button class="round-btn" id="family-photo-btn" title="发照片">📷</button>
+            <button class="btn btn-primary family-send-btn" id="family-send-btn">发送</button>
+          </div>
+          <input type="file" id="family-photo-input" accept="image/*" hidden>
+        </div>
+      </section>
+
+      <!-- P5 拍照识图 -->
+      <section class="screen" id="el-camera">
+        <header class="topbar"><button class="back" data-go="el-home">‹ 首页</button><h3>拍张照片</h3><span></span></header>
+        <div class="camera-body">
+          <div class="viewfinder" id="viewfinder">
+            <div class="vf-frame"><span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span></div>
+            <div class="vf-tip" id="vf-tip">把要拍的东西放进框框里</div>
+          </div>
+          <p class="cam-hint">拍完皓皓会自动和您聊起来，不用选功能</p>
+          <div class="cam-actions">
+            <button class="btn btn-ghost" id="album-btn">🖼 相册选一张</button>
+            <button class="shutter" id="shutter-btn"><span></span></button>
+            <button class="btn btn-ghost" data-go="el-home">返回</button>
+          </div>
+          <div class="scene-picker hidden" id="scene-picker">
+            <p>皓皓认出啦！这是什么呀？</p>
+            <div class="scene-grid">
+              <button data-scene="medicine">💊 药品</button>
+              <button data-scene="food">🍲 饭菜</button>
+              <button data-scene="plant">🌺 花草</button>
+              <button data-scene="photo">🖼 老照片</button>
+              <button data-scene="ad">📄 广告单</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- P6 游戏大厅 -->
+      <section class="screen" id="el-games">
+        <header class="topbar"><button class="back" data-go="el-home">‹ 首页</button><h3>玩小游戏</h3><span></span></header>
+        <div class="games-body">
+          <p class="games-intro">玩一局，皓皓就更懂事一点</p>
+          <button class="game-card" data-go="el-m3-levels">
+            <div class="game-art art-match">🐻🦊🐼<br>🐸🐷🐰</div>
+            <div class="game-info"><b>消消乐</b><span>500 关闯关 · 特效合成</span></div>
+          </button>
+          <button class="game-card" data-go="el-goldminer">
+            <div class="game-art art-gold">⛏️ 💰<br>💎 🪙</div>
+            <div class="game-info"><b>黄金矿工</b><span>抓金子 · 慢节奏 · 怀旧经典</span></div>
+          </button>
+          <div class="games-note">没有时间限制 · 输了不扣分 · 随时能停</div>
+        </div>
+      </section>
+
+      <!-- P7 消消乐 - 关卡地图 -->
+      <section class="screen" id="el-m3-levels">
+        <header class="topbar"><button class="back" data-go="el-games">‹ 返回</button><h3>消消乐 · 选关</h3><span class="game-score" id="m3-progress">0 / 500</span></header>
+        <div class="m3-levels-body">
+          <p class="m3-levels-tip">每关任务不同：收集小动物、敲冰块、除毒液、收豆荚。四个连一线出特效，五个连一线出魔力鸟！</p>
+          <div id="m3-levels-container"></div>
+        </div>
+      </section>
+
+      <!-- P7b 消消乐 - 关卡对战 -->
+      <section class="screen" id="el-match3">
+        <header class="topbar"><button class="back" data-go="el-m3-levels">‹ 选关</button><h3 id="m3-level-title">第 1 关</h3><span class="game-score" id="m3-score">0 分</span></header>
+        <div class="game-play">
+          <div class="m3-hud">
+            <div class="m3-hud-goal"><span class="m3-hud-label">本关任务</span><b id="m3-goal-text">收集小动物</b><em id="m3-goal-progress">0 / 10</em></div>
+            <div class="m3-hud-steps"><span class="m3-hud-label">剩余步数</span><b id="m3-moves">24</b></div>
+            <div class="m3-hud-star"><span class="m3-hud-label">星级</span><b id="m3-star-live">☆☆☆</b></div>
+          </div>
+          <div class="game-cheer"><img src="assets/expressions/base_idle.png" alt=""><span id="m3-cheer-text">点两个挨着的，三个一样就能消～</span></div>
+          <div class="board" id="m3-board"></div>
+          <div class="game-tools">
+            <button class="tool-btn" id="m3-hint">💡 提示</button>
+            <button class="tool-btn" id="m3-shuffle">🔀 重排</button>
+            <button class="tool-btn" id="m3-addmove">➕ 加5步</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- P8 黄金矿工（适老化 · 慢节奏） -->
+      <section class="screen" id="el-goldminer">
+        <header class="topbar"><button class="back" data-go="el-games">‹ 返回</button><h3>黄金矿工</h3><span class="game-score" id="gm-level">第 1 关</span></header>
+        <div class="game-play gm-play">
+          <div class="gm-hud">
+            <div class="gm-hud-item"><span>得分 / 目标</span><b><em id="gm-score">0</em> / <em id="gm-target">320</em></b></div>
+            <div class="gm-hud-item"><span>剩余时间</span><b id="gm-time">95 秒</b></div>
+            <div class="gm-hud-item"><span>炸药</span><b id="gm-bomb-n">2</b></div>
+          </div>
+          <div class="game-cheer"><img src="assets/expressions/base_idle.png" alt=""><span id="gm-cheer">点大按钮放钩子，抓金子得高分，慢慢来～</span></div>
+          <div class="gm-canvas-wrap">
+            <canvas id="gm-canvas" width="360" height="430"></canvas>
+          </div>
+          <div class="gm-actions">
+            <button class="gm-drop" id="gm-drop">放钩子</button>
+            <div class="gm-tools">
+              <button class="tool-btn" id="gm-bomb">💣 炸石头</button>
+              <button class="tool-btn" id="gm-new">🔄 重开</button>
+              <button class="tool-btn" data-go="el-games">退出</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- P9 皓皓的回忆墙（亲情纪念册） -->
+      <section class="screen" id="el-house">
+        <header class="topbar"><button class="back" data-go="el-home">‹ 首页</button><h3>皓皓的回忆墙</h3><span class="favor-mini">📖</span></header>
+        <div class="wall-body">
+          <div class="wall-hero">
+            <div class="wall-hero-scene" id="house-scene" role="button" tabindex="0" aria-label="点点皓皓，让他做动作">
+              <video class="house-video" id="house-video" src="assets/video/haohao_idle_v2.mp4" autoplay loop muted playsinline></video>
+            </div>
+            <div class="wall-hero-note">
+              <div class="wall-hero-title">和皓皓在一起的每一天，都值得记下来</div>
+              <div class="wall-hero-sub" id="wall-hero-sub">点点皓皓，他会做动作哦</div>
+            </div>
+          </div>
+
+          <div class="wall-stats">
+            <div class="wall-stat"><b id="wall-days">1</b><span>相伴天数</span></div>
+            <div class="wall-stat"><b id="wall-chats">0</b><span>聊过的话</span></div>
+            <div class="wall-stat"><b id="wall-photos">0</b><span>分享照片</span></div>
+            <div class="wall-stat"><b id="wall-games">0</b><span>一起玩耍</span></div>
+          </div>
+
+          <div class="wall-section">
+            <div class="wall-sec-title">💛 我们记住的事</div>
+            <div class="wall-memories" id="wall-memories"></div>
+          </div>
+
+          <div class="wall-section">
+            <div class="wall-sec-title">📅 最近的点滴</div>
+            <div class="wall-timeline" id="wall-timeline"></div>
+          </div>
+
+          <div class="wall-section">
+            <div class="wall-sec-title">📷 家人的照片</div>
+            <div class="wall-photos" id="wall-photo-grid"></div>
+          </div>
+
+          <div class="wall-footer">这些回忆都只存在这台手机里，谁也拿不走 · 皓皓会一直陪着您</div>
+        </div>
+      </section>
+
+      <!-- P10 提醒 -->
+      <section class="screen" id="el-remind">
+        <header class="topbar"><button class="back" data-go="el-home">‹ 首页</button><h3>提醒</h3><button class="mini-btn" id="remind-add">＋ 新增</button></header>
+        <div class="remind-body">
+          <div id="remind-list" class="remind-list"></div>
+          <div class="remind-tip">到点皓皓会大声提醒您，点【知道了】就好</div>
+        </div>
+      </section>
+
+      <!-- P11 设置 -->
+      <section class="screen" id="el-settings">
+        <header class="topbar"><button class="back" data-go="el-home">‹ 首页</button><h3>设置</h3><span></span></header>
+        <div class="settings-body" id="settings-entry">
+          <button class="set-item" id="cloud-account"><span>☁️ 家庭账号</span><b id="cloud-account-val">未登录 ›</b></button>
+          <button class="set-item" data-go="el-memory"><span>📖 记忆管理</span><b>›</b></button>
+          <button class="set-item" id="sos-contact"><span>🆘 紧急联系人</span><b id="sos-contact-val">点此设置 ›</b></button>
+          <div class="set-item"><span>🔠 字体大小</span><div class="seg" id="font-seg"><button data-font="1">标准</button><button data-font="2" class="active">大</button><button data-font="3">超大</button></div></div>
+          <div class="set-item"><span>🐢 说话语速</span><div class="seg" id="speed-seg"><button data-speed="1" class="active">慢</button><button data-speed="2">正常</button></div></div>
+          <div class="set-item">
+            <span>🎬 皓皓动画</span>
+            <div class="seg" id="anim-seg">
+              <button data-anim="video" class="active">3D动画</button>
+              <button data-anim="static">静态图片</button>
+            </div>
+          </div>
+          <div class="set-item">
+            <span>🗣 皓皓说话方言</span>
+            <div class="seg" id="lang-seg">
+              <button data-lang="zh-cn">普通话</button>
+              <button data-lang="zh-sc" class="active">四川话</button>
+            </div>
+          </div>
+          <div class="set-item"><span>🔊 音量</span><input type="range" id="volume-range" min="0" max="100" value="70"></div>
+          <div class="set-item"><span>👨‍👩‍👧 子女看简报</span><label class="switch-row"><input type="checkbox" id="sync-toggle" checked><span class="switch"></span></label></div>
+          <div class="set-item"><span>☔ 下雨提前提醒</span><label class="switch-row"><input type="checkbox" id="weather-alert-toggle" checked><span class="switch"></span></label></div>
+          <button class="set-item" data-go="el-help"><span>❓ 帮助中心</span><b>›</b></button>
+          <button class="set-item danger" id="logout-btn"><span>退出登录</span></button>
+        </div>
+      </section>
+
+      <!-- 记忆管理 -->
+      <section class="screen" id="el-memory">
+        <header class="topbar"><button class="back" data-go="el-settings">‹ 设置</button><h3>皓皓记住的事</h3><button class="mini-btn" id="memory-clear">清空</button></header>
+        <div class="memory-body" id="memory-list"></div>
+      </section>
+
+      <!-- 帮助 -->
+      <section class="screen" id="el-help">
+        <header class="topbar"><button class="back" data-go="el-settings">‹ 设置</button><h3>帮助中心</h3><span></span></header>
+        <div class="help-body">
+          <div class="help-card"><b>怎么和皓皓说话？</b><p>回到首页，点大大的【和皓皓聊天】，按住麦克风讲话就好。</p><button class="listen-btn">🔊 听讲解</button></div>
+          <div class="help-card"><b>怎么拍照？</b><p>回到首页，点【拍张照片】，皓皓会认出照片里的东西和您聊。</p><button class="listen-btn">🔊 听讲解</button></div>
+          <div class="help-card"><b>孩子能看见什么？</b><p>只有您允许的内容，比如今天玩了多久。在设置里可以随时关掉。</p><button class="listen-btn">🔊 听讲解</button></div>
+        </div>
+      </section>
+
+    </div>
+    <div class="home-indicator"></div>
+  </div>
+
+  <!-- ============ 子女端手机 ============ -->
+  <div class="phone hidden" id="phone-family">
+    <div class="statusbar"><span class="status-clock">9:41</span><span class="sb-icons">▮▮▮ ⌁ ▰</span></div>
+    <div class="viewport" id="family-viewport">
+
+      <!-- W1 家庭密码访问（内测简化，无注册登录） -->
+      <section class="screen active" id="fam-login">
+        <div class="fam-login">
+          <div class="fam-logo">暖</div>
+          <h2>暖孙娃 · 家属端</h2>
+          <p>家里人专用 · 输入家庭密码查看简报</p>
+          <input class="big-input" type="password" placeholder="请输入家庭密码" id="fam-pwd" value="1234">
+          <p class="fam-pwd-tip">默认密码 1234，可在简报页修改</p>
+          <button class="btn btn-primary btn-huge" id="fam-login-btn">进入家属端</button>
+        </div>
+      </section>
+
+      <!-- W2 绑定 -->
+      <section class="screen" id="fam-bind">
+        <header class="topbar fam-top"><button class="back" data-go="fam-login">‹ 返回</button><h3>绑定长辈</h3><span></span></header>
+        <div class="bind-body">
+          <h2>让长辈扫码确认</h2>
+          <p class="hint">打开长辈端 App → 设置 → 家属绑定<br>扫描下面的二维码</p>
+          <div class="qr-box" id="qr-box"></div>
+          <p class="qr-tip">二维码 5 分钟内有效</p>
+          <button class="btn btn-primary btn-huge" data-go="fam-home">我已绑定，进入简报</button>
+        </div>
+      </section>
+
+      <!-- W3 今日简报 -->
+      <section class="screen" id="fam-home">
+        <header class="topbar fam-top"><h3>今日简报</h3><span class="fam-date" id="fam-date">11月21日</span></header>
+        <div class="fam-body">
+          <div class="summary-hero">
+            <div class="hero-baby"><img src="assets/expressions/base_idle.png" alt=""></div>
+            <div class="hero-text"><b id="summary-call">奶奶</b>今天过得怎么样？<span id="summary-mood">😊 心情不错</span></div>
+          </div>
+          <div class="stat-grid">
+            <div class="stat"><span class="stat-num" id="st-chat">12</span><span class="stat-label">聊天轮次</span></div>
+            <div class="stat"><span class="stat-num" id="st-game">3</span><span class="stat-label">游戏局数</span></div>
+            <div class="stat"><span class="stat-num" id="st-photo">2</span><span class="stat-label">照片分享</span></div>
+            <div class="stat"><span class="stat-num" id="st-remind">4/5</span><span class="stat-label">提醒完成</span></div>
+          </div>
+          <div class="silence-alert hidden" id="silence-alert">⚠️ <span id="silence-alert-text"></span></div>
+          <div class="fam-section-title">最近动态 <span>仅显示标签，不含聊天原文</span></div>
+          <div class="activity-list" id="activity-list"></div>
+          <div class="fam-nav">
+            <button class="fam-nav-btn" data-go="fam-msg">💬 和爸妈说话</button>
+            <button class="fam-nav-btn" data-go="fam-remind">⏰ 提醒</button>
+            <button class="fam-nav-btn" data-go="fam-perm">🔒 权限</button>
+            <button class="fam-nav-btn" data-go="fam-vip">👑 会员</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- W4 与长辈双向聊天 -->
+      <section class="screen" id="fam-msg">
+        <header class="topbar fam-top"><button class="back" data-go="fam-home">‹ 简报</button><h3>和爸妈说话</h3><span></span></header>
+        <div class="family-chat-body fam-chat-body" id="fam-chat-body">
+          <div class="chat-tip">消息会同步到长辈端「家人」页面</div>
+        </div>
+        <div class="family-compose">
+          <div class="photo-preview hidden" id="fam-photo-preview">
+            <img id="fam-photo-thumb" alt="待发送的照片">
+            <div class="pp-body"><b>照片选好了</b><span>点发送就发给爸妈</span></div>
+            <button class="pp-clear" id="fam-photo-clear" title="取消照片">×</button>
+          </div>
+          <div class="family-input-row">
+            <button class="round-btn" id="fam-mic-btn" title="按住说话">🎤</button>
+            <input class="family-type-input" id="fam-type-input" placeholder="写句话给爸妈…" maxlength="200">
+            <button class="round-btn" id="fam-photo-btn" title="发照片">🖼</button>
+            <button class="btn btn-primary family-send-btn" id="fam-send-btn">发送</button>
+          </div>
+          <input type="file" id="fam-photo-input" accept="image/*" hidden>
+        </div>
+      </section>
+
+      <!-- W5 提醒管理 -->
+      <section class="screen" id="fam-remind">
+        <header class="topbar fam-top"><button class="back" data-go="fam-home">‹ 简报</button><h3>提醒管理</h3><button class="mini-btn" id="fam-remind-add">＋ 新增</button></header>
+        <div class="fam-body">
+          <p class="fam-hint">子女新增的提醒，需长辈确认后才会生效</p>
+          <div id="fam-remind-list" class="fam-remind-list"></div>
+        </div>
+      </section>
+
+      <!-- W6 权限预警 -->
+      <section class="screen" id="fam-perm">
+        <header class="topbar fam-top"><button class="back" data-go="fam-home">‹ 简报</button><h3>权限与预警</h3><span></span></header>
+        <div class="fam-body">
+          <div class="perm-card"><div><b>未互动预警</b><p>超过设定时间没互动，推送提醒给您</p></div><label class="switch-row"><input type="checkbox" id="alert-toggle" checked><span class="switch"></span></label></div>
+          <div class="perm-card"><div><b>静默时长</b><p>建议 48 小时</p></div><select id="silent-select"><option>24 小时</option><option selected>48 小时</option><option>72 小时</option></select></div>
+          <div class="perm-card"><div><b>照片同步</b><p>由长辈端掌控，您无法强制开启</p></div><span class="lock-tag">🔒 长辈授权</span></div>
+          <div class="perm-card"><div><b>对话摘要同步</b><p>只看标签，看不到聊天原文</p></div><span class="lock-tag">🔒 长辈授权</span></div>
+          <div class="perm-card"><div><b>家庭访问密码</b><p>修改后下次进入家属端需输入新密码</p></div><button class="chip" id="change-pwd-btn">修改</button></div>
+          <button class="btn btn-ghost btn-huge" data-go="fam-home">保存并返回</button>
+        </div>
+      </section>
+
+      <!-- W7 会员 -->
+      <section class="screen" id="fam-vip">
+        <header class="topbar fam-top"><button class="back" data-go="fam-home">‹ 简报</button><h3>会员中心</h3><span></span></header>
+        <div class="fam-body vip-body">
+          <div class="vip-hero"><span>👑</span><h2>暖孙娃 · 亲情会员</h2><p>长辈端永远无广告、无内购</p></div>
+          <div class="vip-plans">
+            <div class="vip-plan"><b>月度</b><span>¥29 / 月</span></div>
+            <div class="vip-plan hot"><b>年度</b><span>¥199 / 年</span><i>推荐</i></div>
+          </div>
+          <div class="vip-note">会员权益：专属音色 · 高级简报 · 家庭相册扩容 · 节日卡片</div>
+          <button class="btn btn-primary btn-huge" id="vip-buy">立即开通（演示）</button>
+        </div>
+      </section>
+
+    </div>
+    <div class="home-indicator"></div>
+  </div>
+
+  <!-- 弹窗层 -->
+  <div class="modal-layer hidden" id="modal-layer">
+    <div class="modal-card" id="modal-card"></div>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script src="assets/vendor/lunardate.bundle.js"></script>
+<script src="js/cloud.js?v=51"></script>
+<script src="js/sync.js?v=51"></script>
+<script src="js/voice.js?v=51"></script>
+<script src="js/apk.js?v=51"></script>
+<script src="js/api.js?v=51"></script>
+<script src="js/viseme-map.js?v=51"></script>
+<script src="js/viseme.js?v=51"></script>
+<script src="js/match3.js?v=51"></script>
+<script src="js/goldminer.js?v=51"></script>
+<script src="js/app.js?v=51"></script>
+</body>
+</html>

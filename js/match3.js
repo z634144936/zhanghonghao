@@ -1,0 +1,658 @@
+/* 暖孙娃 · 开心消消乐风格三消闯关引擎（独立模块 window.M3） */
+(function () {
+  'use strict';
+
+  var ROWS = 8, COLS = 8;
+  var ANIMALS = ['🐻', '🦊', '🐼', '🐸', '🐷', '🐰'];
+  var FX_ICON = { h: '↔', v: '↕', bomb: '💥', bird: '🌈' };
+  var SAVE_KEY = 'nuanSunWa.m3';
+  var MAX_LEVEL = 500;
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+
+  /* ---------- 存档 ---------- */
+  function loadSave() {
+    try {
+      var s = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
+      return { unlocked: s.unlocked || 1, stars: s.stars || {} };
+    } catch (e) { return { unlocked: 1, stars: {} }; }
+  }
+  var save = loadSave();
+  function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
+
+  /* ---------- 500 关程序化生成（难度随关卡持续递增） ---------- */
+  /* 难度分六段递进，越往后：颜色越多、步数越少、目标越大、障碍越多越硬 */
+  var TIER_ENDS = [20, 60, 120, 200, 320, 500];
+  function stageOf(i) {
+    if (i <= 20) return { name: '新手村', tier: 0 };
+    if (i <= 60) return { name: '认识新朋友', tier: 1 };
+    if (i <= 120) return { name: '冰雪森林', tier: 2 };
+    if (i <= 200) return { name: '毒液沼泽', tier: 3 };
+    if (i <= 320) return { name: '藤蔓迷城', tier: 4 };
+    return { name: '巅峰挑战', tier: 5 };
+  }
+  function tierEnd(tier) { return TIER_ENDS[tier] || MAX_LEVEL; }
+  function makeLevels() {
+    var L = [];
+    for (var i = 1; i <= MAX_LEVEL; i++) {
+      var d = (i - 1) / (MAX_LEVEL - 1);          // 0 → 1 难度进度
+      var st = stageOf(i);
+      var lv = {
+        id: i, colors: 4, moves: 24, goal: {},
+        ice: 0, venom: 0, vine: 0, bean: 0,
+        title: st.name, tier: st.tier, stageName: st.name, iceHard: false
+      };
+
+      /* 颜色：4 → 5 → 6 种（动物上限 6 种） */
+      lv.colors = i < 8 ? 4 : (i < 45 ? 5 : 6);
+
+      /* 步数：26 → 13，分阶段收紧；Boss 关（每 50 关）再少 2 步 */
+      lv.moves = Math.max(13, Math.round(26 - 13 * d));
+      if (i % 50 === 0) lv.moves = Math.max(11, lv.moves - 2);
+
+      /* 目标强度：随进度放大 */
+      var t = (i - 1) % 5;
+      if (i <= 4) {
+        lv.goal = { type: 'collect', color: (i - 1) % 4, count: 8 + i };
+        lv.title = '新手教学';
+      } else if (t === 0) {
+        lv.goal = { type: 'collect', color: (i * 7 + 3) % lv.colors, count: Math.round(10 + 26 * d) };
+        lv.title = '收集小动物';
+      } else if (t === 1) {
+        lv.goal = { type: 'score', count: Math.round(1500 + 8500 * d) };
+        lv.title = '冲高分';
+      } else if (t === 2) {
+        lv.ice = Math.round(4 + 26 * d);
+        lv.goal = { type: 'ice', count: Math.round(lv.ice * (1 + d * 0.6)) };
+        lv.title = '敲碎冰块';
+        lv.iceHard = i > 120;                     // 后期冰块双层
+      } else if (t === 3) {
+        lv.venom = Math.round(4 + 18 * d);
+        lv.goal = { type: 'venom', count: lv.venom };
+        lv.title = '清除毒液';
+      } else {
+        lv.bean = Math.round(1 + 5 * d);
+        lv.goal = { type: 'bean', count: lv.bean };
+        lv.title = '收集金豆荚';
+      }
+
+      /* 藤蔓：第 45 关后出现，数量随进度增加 */
+      if (i >= 45) lv.vine = Math.min(8, Math.round((i - 44) / 60));
+
+      /* 后期所有关卡额外铺少量冰块，增加清场难度 */
+      if (i > 200 && t !== 2) lv.ice += Math.min(6, Math.round((i - 200) / 55));
+
+      /* Boss 关（每 50 关）障碍加倍 */
+      if (i % 50 === 0) {
+        if (lv.goal.type === 'collect' || lv.goal.type === 'score') lv.ice += 6;
+        else lv[lv.goal.type] = Math.round((lv[lv.goal.type] || 0) * 1.25);
+        if (lv.goal.type === 'ice') lv.goal.count = Math.round(lv.ice * 1.6);
+        lv.title = 'Boss 关 · ' + st.name;
+      }
+
+      /* 障碍总量保护：棋盘 64 格，最多占 30 格，留出消除空间 */
+      var total = lv.ice + lv.venom + lv.vine + lv.bean;
+      if (total > 30) {
+        var over = total - 30;
+        lv.venom = Math.max(0, lv.venom - Math.ceil(over / 2));
+        lv.ice = Math.max(0, lv.ice - Math.floor(over / 2));
+        total = lv.ice + lv.venom + lv.vine + lv.bean;
+        if (total > 30) lv.vine = Math.max(0, lv.vine - (total - 30));
+      }
+      L.push(lv);
+    }
+    return L;
+  }
+  var LEVELS = makeLevels();
+
+  /* ---------- 状态 ---------- */
+  var state = {
+    grid: [], sel: null, hintCells: [], level: null, moves: 0, score: 0,
+    progress: 0, busy: false, over: false, combo: 0, stepNo: 0, fast: false
+  };
+
+  function mkCell(c) { return { c: c, sp: null, ice: 0, vine: false, venom: false, bean: false, clearing: false }; }
+  function isAnimal(cell) { return !!cell && cell.c >= 0; }
+
+  /* ---------- 匹配检测 ---------- */
+  function findMatches(g) {
+    g = g || state.grid;
+    var groups = [];
+    var r, c, len, k, cells;
+    for (r = 0; r < ROWS; r++) {
+      c = 0;
+      while (c < COLS) {
+        var h = g[r][c];
+        if (!isAnimal(h)) { c++; continue; }
+        len = 1;
+        while (c + len < COLS && isAnimal(g[r][c + len]) && g[r][c + len].c === h.c) len++;
+        if (len >= 3) {
+          cells = [];
+          for (k = 0; k < len; k++) cells.push({ r: r, c: c + k });
+          groups.push({ cells: cells, dir: 'h', len: len, color: h.c });
+        }
+        c += len;
+      }
+    }
+    for (c = 0; c < COLS; c++) {
+      r = 0;
+      while (r < ROWS) {
+        var v = g[r][c];
+        if (!isAnimal(v)) { r++; continue; }
+        len = 1;
+        while (r + len < ROWS && isAnimal(g[r + len][c]) && g[r + len][c].c === v.c) len++;
+        if (len >= 3) {
+          cells = [];
+          for (k = 0; k < len; k++) cells.push({ r: r + k, c: c });
+          groups.push({ cells: cells, dir: 'v', len: len, color: v.c });
+        }
+        r += len;
+      }
+    }
+    return mergeGroups(groups);
+  }
+
+  function mergeGroups(groups) {
+    var used = new Array(groups.length).fill(false);
+    var out = [];
+    for (var i = 0; i < groups.length; i++) {
+      if (used[i]) continue;
+      var merged = false;
+      for (var j = i + 1; j < groups.length; j++) {
+        if (used[j] || groups[i].dir === groups[j].dir || groups[i].color !== groups[j].color) continue;
+        var shared = null;
+        groups[i].cells.forEach(function (a) {
+          groups[j].cells.forEach(function (b) { if (a.r === b.r && a.c === b.c) shared = a; });
+        });
+        if (shared) {
+          used[i] = used[j] = true;
+          var cells = groups[i].cells.concat(groups[j].cells.filter(function (x) {
+            return !(x.r === shared.r && x.c === shared.c);
+          }));
+          out.push({
+            cells: cells, dir: 'L', len: Math.max(groups[i].len, groups[j].len),
+            isL: true, center: [shared.r, shared.c], color: groups[i].color
+          });
+          merged = true;
+          break;
+        }
+      }
+      if (!merged) out.push(groups[i]);
+    }
+    return out;
+  }
+
+  function addClear(r, c, q, toClear) {
+    if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return;
+    if (toClear.some(function (x) { return x.r === r && x.c === c; })) return;
+    var p = { r: r, c: c };
+    toClear.push(p);
+    if (q) q.push(p);
+  }
+
+  function expandSpecial(p, type, q, toClear) {
+    var r = p.r, c = p.c, x, y;
+    if (type === 'h') { for (x = 0; x < COLS; x++) addClear(r, x, q, toClear); }
+    else if (type === 'v') { for (y = 0; y < ROWS; y++) addClear(y, c, q, toClear); }
+    else if (type === 'bomb') {
+      for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) addClear(r + dy, c + dx, q, toClear);
+    } else if (type === 'bird') {
+      var col = state.grid[r][c].c;
+      if (col < 0) col = Math.floor(Math.random() * state.level.colors);
+      for (y = 0; y < ROWS; y++) for (x = 0; x < COLS; x++) {
+        if (isAnimal(state.grid[y][x]) && state.grid[y][x].c === col) addClear(y, x, q, toClear);
+      }
+    }
+  }
+
+  /* ---------- 棋盘生成 ---------- */
+  function wouldMatch(g, r, c, color) {
+    if (c >= 2 && g[r][c - 1] && g[r][c - 1].c === color && g[r][c - 2] && g[r][c - 2].c === color) return true;
+    if (r >= 2 && g[r - 1][c] && g[r - 1][c].c === color && g[r - 2][c] && g[r - 2][c].c === color) return true;
+    return false;
+  }
+
+  function genGrid(lv) {
+    var g = [], r, c, x;
+    for (r = 0; r < ROWS; r++) {
+      g[r] = [];
+      for (c = 0; c < COLS; c++) {
+        do { x = Math.floor(Math.random() * lv.colors); } while (wouldMatch(g, r, c, x));
+        g[r][c] = mkCell(x);
+      }
+    }
+    // 放置障碍
+    var spots = [];
+    for (r = 0; r < ROWS; r++) for (c = 0; c < COLS; c++) spots.push([r, c]);
+    spots.sort(function () { return Math.random() - 0.5; });
+    var idx = 0;
+    for (var i = 0; i < lv.ice && idx < spots.length; i++, idx++) {
+      var p = spots[idx]; g[p[0]][p[1]].ice = (lv.iceHard && i % 2 === 0) ? 2 : 1;
+    }
+    for (var j = 0; j < lv.venom && idx < spots.length; j++, idx++) {
+      var q = spots[idx]; g[q[0]][q[1]].venom = true;
+    }
+    for (var k = 0; k < lv.vine && idx < spots.length; k++, idx++) {
+      var s = spots[idx]; g[s[0]][s[1]].vine = true;
+    }
+    for (var b = 0; b < lv.bean && idx < spots.length; b++, idx++) {
+      var t = spots[idx]; g[t[0]][t[1]] = mkCell(-2); g[t[0]][t[1]].bean = true;
+    }
+    // 确保有可行交换
+    var guard = 0;
+    while (!hasPossibleMove(g) && guard++ < 30) reshuffle(g, lv, true);
+    return g;
+  }
+
+  function hasPossibleMove(g) {
+    var r, c, d, found = false;
+    var dirs = [[0, 1], [1, 0]];
+    for (r = 0; r < ROWS && !found; r++) for (c = 0; c < COLS && !found; c++) {
+      var cell = g[r][c];
+      if (!isAnimal(cell) || cell.vine) continue;
+      for (var i = 0; i < 2 && !found; i++) {
+        d = dirs[i];
+        var nr = r + d[0], nc = c + d[1];
+        if (nr >= ROWS || nc >= COLS) continue;
+        var other = g[nr][nc];
+        if (!isAnimal(other) || other.vine) continue;
+        g[r][c] = other; g[nr][nc] = cell;
+        if (findMatches(g).length) found = true;
+        g[r][c] = cell; g[nr][nc] = other;
+      }
+    }
+    return found;
+  }
+
+  function reshuffle(g, lv, keepObstacles) {
+    var cells = [], r, c;
+    for (r = 0; r < ROWS; r++) for (c = 0; c < COLS; c++) {
+      var cell = g[r][c];
+      if (isAnimal(cell) && !cell.vine) cells.push(cell.c);
+    }
+    cells.sort(function () { return Math.random() - 0.5; });
+    var i = 0;
+    for (r = 0; r < ROWS; r++) for (c = 0; c < COLS; c++) {
+      var cell2 = g[r][c];
+      if (isAnimal(cell2) && !cell2.vine) cell2.c = cells[i++ % cells.length];
+    }
+    if (findMatches(g).length || !hasPossibleMove(g)) {
+      for (r = 0; r < ROWS; r++) for (c = 0; c < COLS; c++) {
+        if (isAnimal(g[r][c]) && !g[r][c].vine) g[r][c].c = Math.floor(Math.random() * lv.colors);
+      }
+    }
+  }
+
+  /* ---------- 重力与补充 ---------- */
+  function gravity(lv) {
+    var c, r, write;
+    for (c = 0; c < COLS; c++) {
+      write = ROWS - 1;
+      for (r = ROWS - 1; r >= 0; r--) {
+        var cell = state.grid[r][c];
+        if (cell && (cell.c !== -1 || cell.bean)) {
+          if (write !== r) { state.grid[write][c] = cell; state.grid[r][c] = mkCell(-1); }
+          write--;
+        }
+      }
+      for (r = write; r >= 0; r--) state.grid[r][c] = mkCell(Math.floor(Math.random() * lv.colors));
+    }
+  }
+
+  function collectBeans() {
+    var got = 0;
+    for (var c = 0; c < COLS; c++) {
+      var cell = state.grid[ROWS - 1][c];
+      if (cell && cell.bean) {
+        cell.c = -1; cell.bean = false; got++;
+        if (state.level.goal.type === 'bean') state.progress++;
+        state.score += 200;
+      }
+    }
+    return got;
+  }
+
+  /* ---------- 消除执行 ---------- */
+  function clearSet(toClear, comboNum, specials) {
+    var lv = state.level;
+    toClear.forEach(function (p) {
+      var cell = state.grid[p.r][p.c];
+      if (cell) cell.clearing = true;
+    });
+    render();
+    return sleep(state.fast ? 0 : 220).then(function () {
+      toClear.forEach(function (p) {
+        var cell = state.grid[p.r][p.c];
+        if (!cell) return;
+        if (cell.c >= 0) {
+          if (lv.goal.type === 'collect' && cell.c === lv.goal.color) state.progress++;
+          state.score += 10 * comboNum;
+        }
+        if (cell.ice > 0) {
+          cell.ice--;
+          if (lv.goal.type === 'ice') state.progress++;
+          state.score += 30;
+        }
+        if (cell.venom) {
+          cell.venom = false;
+          if (lv.goal.type === 'venom') state.progress++;
+          state.score += 50;
+        }
+        if (cell.vine) cell.vine = false;
+        state.grid[p.r][p.c] = mkCell(-1);
+      });
+      (specials || []).forEach(function (s) {
+        var cell = state.grid[s.r][s.c];
+        if (!cell) return;
+        cell.c = s.color >= 0 ? s.color : Math.floor(Math.random() * lv.colors);
+        cell.sp = s.type;
+      });
+      gravity(lv);
+      var got = collectBeans();
+      if (got) gravity(lv);
+      render();
+      updateHUD();
+      return sleep(state.fast ? 0 : 180);
+    });
+  }
+
+  /* ---------- 级联消除 ---------- */
+  async function resolve(firstMatches) {
+    var matches = firstMatches, comboNum = 0, guard = 0;
+    while (matches && matches.length && guard++ < 40) {
+      comboNum++;
+      state.combo = comboNum;
+      var toClear = [], specials = [];
+      matches.forEach(function (grp) {
+        var mid = grp.center ? { r: grp.center[0], c: grp.center[1] }
+          : grp.cells[Math.floor(grp.cells.length / 2)];
+        if (grp.len >= 5) specials.push({ r: mid.r, c: mid.c, type: 'bird', color: grp.color });
+        else if (grp.isL) specials.push({ r: mid.r, c: mid.c, type: 'bomb', color: grp.color });
+        else if (grp.len === 4) specials.push({ r: mid.r, c: mid.c, type: grp.dir === 'h' ? 'h' : 'v', color: grp.color });
+        grp.cells.forEach(function (p) { addClear(p.r, p.c, null, toClear); });
+      });
+      var q = toClear.slice();
+      while (q.length) {
+        var p = q.shift();
+        var cell = state.grid[p.r][p.c];
+        if (cell && cell.sp) expandSpecial(p, cell.sp, q, toClear);
+      }
+      await clearSet(toClear, comboNum, specials);
+      if (comboNum > 1) { state.score += comboNum * 50; updateHUD(); }
+      matches = findMatches();
+    }
+    state.combo = 0;
+    if (comboNum > 1 && M3.onCombo) M3.onCombo(comboNum);
+  }
+
+  /* ---------- 交换 ---------- */
+  async function swap(a, b) {
+    if (state.busy || state.over) return;
+    if (Math.abs(a.r - b.r) + Math.abs(a.c - b.c) !== 1) {
+      state.sel = b; state.hintCells = []; render(); return;
+    }
+    var ca = state.grid[a.r][a.c], cb = state.grid[b.r][b.c];
+    if (!isAnimal(ca) || !isAnimal(cb) || ca.vine || cb.vine) {
+      if (M3.onToast) M3.onToast('这个被锁住啦，试试别的');
+      return;
+    }
+    state.busy = true; state.sel = null; state.hintCells = [];
+    state.grid[a.r][a.c] = cb; state.grid[b.r][b.c] = ca;
+    render(); await sleep(state.fast ? 0 : 130);
+
+    var matches = findMatches();
+    if (!matches.length) {
+      if (ca.sp || cb.sp) {
+        var toClear = [], q = [];
+        addClear(a.r, a.c, q, toClear); addClear(b.r, b.c, q, toClear);
+        var qq = q.slice();
+        while (qq.length) {
+          var pp = qq.shift();
+          var cell = state.grid[pp.r][pp.c];
+          if (cell && cell.sp) expandSpecial(pp, cell.sp, qq, toClear);
+        }
+        await clearSet(toClear, 1, []);
+        await resolve(findMatches());
+      } else {
+        state.grid[a.r][a.c] = ca; state.grid[b.r][b.c] = cb;
+        render(); await sleep(state.fast ? 0 : 130);
+        state.busy = false;
+        if (M3.onToast) M3.onToast('这样换消不掉，换相邻的试试～');
+        return;
+      }
+    } else {
+      await resolve(matches);
+    }
+
+    state.moves--; state.stepNo++;
+    // 毒液蔓延（每 3 步）
+    if (state.level.venom > 0 && state.stepNo % 3 === 0) spreadVenom();
+    state.busy = false;
+    updateHUD();
+    checkEnd();
+  }
+
+  function spreadVenom() {
+    var venomCells = [], r, c;
+    for (r = 0; r < ROWS; r++) for (c = 0; c < COLS; c++) if (state.grid[r][c].venom) venomCells.push([r, c]);
+    if (!venomCells.length) return;
+    var src = venomCells[Math.floor(Math.random() * venomCells.length)];
+    var dirs = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+    dirs.sort(function () { return Math.random() - 0.5; });
+    for (var i = 0; i < dirs.length; i++) {
+      var nr = src[0] + dirs[i][0], nc = src[1] + dirs[i][1];
+      if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) continue;
+      var cell = state.grid[nr][nc];
+      if (isAnimal(cell) && !cell.venom) { cell.venom = true; break; }
+    }
+  }
+
+  /* ---------- 目标与结算 ---------- */
+  function goalProgress() {
+    var g = state.level.goal;
+    if (g.type === 'score') return Math.min(state.score, g.count);
+    return Math.min(state.progress, g.count);
+  }
+  function goalMet() {
+    var g = state.level.goal;
+    return g.type === 'score' ? state.score >= g.count : state.progress >= g.count;
+  }
+  function calcStars() {
+    if (!goalMet()) return 0;
+    if (state.moves >= 10 || state.score >= state.level.goal.count * 2) return 3;
+    if (state.moves >= 5 || state.score >= state.level.goal.count * 1.5) return 2;
+    return 1;
+  }
+  function checkEnd() {
+    if (goalMet()) {
+      state.over = true;
+      var stars = calcStars();
+      var id = state.level.id;
+      save.stars[id] = Math.max(save.stars[id] || 0, stars);
+      if (id >= save.unlocked) save.unlocked = Math.min(MAX_LEVEL, id + 1);
+      persist();
+      if (M3.onWin) M3.onWin(id, stars, state.score, state.moves);
+      return;
+    }
+    if (state.moves <= 0) {
+      state.over = true;
+      if (M3.onLose) M3.onLose(state.level.id, state.score);
+    }
+  }
+
+  /* ---------- 渲染 ---------- */
+  function cellHTML(cell, r, c) {
+    var cls = 'm3cell', inner = '';
+    if (cell.bean) { cls += ' bean'; inner = '🫘'; }
+    else if (cell.c >= 0) {
+      cls += ' a' + cell.c;
+      inner = ANIMALS[cell.c];
+      if (cell.sp) { inner = '<b class="fx">' + FX_ICON[cell.sp] + '</b>'; cls += ' sp'; }
+    } else cls += ' empty';
+    if (cell.ice > 0) { cls += ' icy'; inner += '<i class="ov ice">' + cell.ice + '</i>'; }
+    if (cell.vine) { cls += ' vine'; inner += '<i class="ov">🔒</i>'; }
+    if (cell.venom) { cls += ' venom'; inner += '<i class="ov">🦠</i>'; }
+    if (cell.clearing) cls += ' clearing';
+    if (state.sel && state.sel.r === r && state.sel.c === c) cls += ' sel';
+    if (state.hintCells.some(function (p) { return p.r === r && p.c === c; })) cls += ' hint';
+    return '<div class="' + cls + '" data-r="' + r + '" data-c="' + c + '">' + inner + '</div>';
+  }
+
+  function render() {
+    var board = document.getElementById('m3-board');
+    if (!board) return;
+    var html = '';
+    for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) {
+      html += cellHTML(state.grid[r][c], r, c);
+    }
+    board.innerHTML = html;
+  }
+
+  function goalText() {
+    var g = state.level.goal;
+    if (g.type === 'collect') return '收集 ' + ANIMALS[g.color] + ' ×' + g.count;
+    if (g.type === 'score') return '得分 ' + g.count;
+    if (g.type === 'ice') return '敲碎冰块 ×' + g.count;
+    if (g.type === 'venom') return '清除毒液 ×' + g.count;
+    if (g.type === 'bean') return '收集金豆荚 ×' + g.count;
+    return '';
+  }
+
+  function updateHUD() {
+    var q = function (s) { return document.querySelector(s); };
+    var title = q('#m3-level-title'); if (title) title.textContent = '第 ' + state.level.id + ' 关 · ' + state.level.title;
+    var goal = q('#m3-goal-text'); if (goal) goal.textContent = goalText();
+    var prog = q('#m3-goal-progress'); if (prog) {
+      var g = state.level.goal;
+      prog.textContent = g.type === 'score' ? (state.score + ' / ' + g.count) : (goalProgress() + ' / ' + g.count);
+    }
+    var moves = q('#m3-moves'); if (moves) moves.textContent = state.moves;
+    var score = q('#m3-score'); if (score) score.textContent = state.score + ' 分';
+    var star = q('#m3-star-live'); if (star) {
+      var cs = calcStars();
+      star.textContent = '★'.repeat(cs) + '☆'.repeat(3 - cs);
+    }
+    var cheer = q('#m3-cheer-text'); if (cheer && state.combo > 1) cheer.textContent = '连消 ×' + state.combo + '！太厉害啦～';
+  }
+
+  /* ---------- 道具 ---------- */
+  function findHint() {
+    var g = state.grid, dirs = [[0, 1], [1, 0]];
+    for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) {
+      var cell = g[r][c];
+      if (!isAnimal(cell) || cell.vine) continue;
+      for (var i = 0; i < 2; i++) {
+        var d = dirs[i], nr = r + d[0], nc = c + d[1];
+        if (nr >= ROWS || nc >= COLS) continue;
+        var other = g[nr][nc];
+        if (!isAnimal(other) || other.vine) continue;
+        g[r][c] = other; g[nr][nc] = cell;
+        var ok = findMatches(g).length > 0;
+        g[r][c] = cell; g[nr][nc] = other;
+        if (ok) return [{ r: r, c: c }, { r: nr, c: nc }];
+      }
+    }
+    return null;
+  }
+
+  /* ---------- 对外 API ---------- */
+  var M3 = {
+    LEVELS: LEVELS,
+    onToast: null, onWin: null, onLose: null, onCombo: null,
+    getSave: function () { return save; },
+    fast: false,
+
+    init: function () {
+      var board = document.getElementById('m3-board');
+      if (board) {
+        board.addEventListener('click', function (e) {
+          var el = e.target.closest('.m3cell');
+          if (!el) return;
+          var a = { r: +el.dataset.r, c: +el.dataset.c };
+          if (!state.sel) { state.sel = a; state.hintCells = []; render(); return; }
+          if (state.sel.r === a.r && state.sel.c === a.c) { state.sel = null; render(); return; }
+          swap(state.sel, a);
+        });
+      }
+      var q = function (s) { return document.querySelector(s); };
+      if (q('#m3-hint')) q('#m3-hint').addEventListener('click', function () {
+        if (state.busy || state.over) return;
+        var h = findHint();
+        if (!h) { if (M3.onToast) M3.onToast('现在没有能消的，重排一下吧'); return; }
+        state.hintCells = h; state.sel = null; render();
+        setTimeout(function () { state.hintCells = []; render(); }, 2600);
+      });
+      if (q('#m3-shuffle')) q('#m3-shuffle').addEventListener('click', function () {
+        if (state.busy || state.over) return;
+        reshuffle(state.grid, state.level, true);
+        state.sel = null; state.hintCells = []; render();
+        if (M3.onToast) M3.onToast('重新排好啦～');
+      });
+      if (q('#m3-addmove')) q('#m3-addmove').addEventListener('click', function () {
+        if (state.busy || state.over) return;
+        state.moves += 5; updateHUD();
+        if (M3.onToast) M3.onToast('加 5 步，加油！');
+      });
+    },
+
+    start: function (levelId) {
+      state.fast = this.fast;
+      var lv = LEVELS[levelId - 1];
+      if (!lv) return;
+      state.level = lv;
+      state.grid = genGrid(lv);
+      state.moves = lv.moves; state.score = 0; state.progress = 0;
+      state.sel = null; state.hintCells = []; state.busy = false; state.over = false;
+      state.combo = 0; state.stepNo = 0;
+      render(); updateHUD();
+      var cheer = document.querySelector('#m3-cheer-text');
+      if (cheer) cheer.textContent = '点两个挨着的，三个一样就能消～';
+    },
+
+    restart: function () { if (state.level) M3.start(state.level.id); },
+
+    renderLevels: function (container) {
+      if (!container) return;
+      var html = '<div class="m3-levels-quick">'
+        + '<button class="m3-quick-btn" data-jump="' + save.unlocked + '">⚡ 直接玩第 ' + save.unlocked + ' 关</button>'
+        + '<span class="m3-levels-progress">已解锁 ' + save.unlocked + ' / ' + MAX_LEVEL + ' 关</span></div>';
+      html += '<div class="m3-levels-grid">';
+      var lastTier = -1;
+      for (var i = 1; i <= MAX_LEVEL; i++) {
+        var lv = LEVELS[i - 1];
+        if (lv.tier !== lastTier) {
+          lastTier = lv.tier;
+          html += '<div class="m3-tier-title">—— ' + lv.stageName + ' · ' + (i) + '-' + (tierEnd(lv.tier)) + ' 关 ——</div>';
+        }
+        var unlocked = i <= save.unlocked;
+        var st = save.stars[i] || 0;
+        var isBoss = i % 50 === 0;
+        html += '<button class="m3-level-btn' + (unlocked ? '' : ' locked') + (isBoss ? ' boss' : '') + '" data-lv="' + i + '"' + (unlocked ? '' : ' disabled') + '>'
+          + '<b>' + i + '</b><span>' + (isBoss ? '👑' : (unlocked ? ('★'.repeat(st) + '☆'.repeat(3 - st)) : '🔒')) + '</span></button>';
+      }
+      html += '</div>';
+      container.innerHTML = html;
+      var jump = container.querySelector('.m3-quick-btn');
+      if (jump) jump.addEventListener('click', function () {
+        if (M3.onSelectLevel) M3.onSelectLevel(+jump.dataset.jump);
+      });
+      container.querySelectorAll('.m3-level-btn:not(.locked)').forEach(function (btn) {
+        btn.addEventListener('click', function () { if (M3.onSelectLevel) M3.onSelectLevel(+btn.dataset.lv); });
+      });
+    },
+
+    getState: function () {
+      return {
+        level: state.level && state.level.id, moves: state.moves, score: state.score,
+        progress: state.progress, goal: state.level && state.level.goal,
+        busy: state.busy, over: state.over, unlocked: save.unlocked, stars: save.stars
+      };
+    },
+    getGrid: function () { return state.grid.map(function (row) { return row.map(function (x) { return x.c; }); }); },
+    MAX_LEVEL: MAX_LEVEL,
+    findHint: findHint,
+    doSwap: function (r1, c1, r2, c2) { return swap({ r: r1, c: c1 }, { r: r2, c: c2 }); },
+    resetSave: function () { save = { unlocked: 1, stars: {} }; persist(); }
+  };
+
+  window.M3 = M3;
+})();

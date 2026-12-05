@@ -1,0 +1,307 @@
+/* ============================================================
+   暖孙娃 · 云端能力层 cloud.js
+   ------------------------------------------------------------
+   负责：① WorkBuddy 云服务初始化与登录 ② 免密钥大模型调用
+        ③ 家庭共享数据(ns_family)读写 ④ 前端实时工具(时间/农历/天气)
+   Key / 会话凭据都不落前端源码：只用 publicConfig 里的公开标识。
+   ============================================================ */
+(function(global){
+'use strict';
+
+/* ---------- publicConfig（云服务开通时返回，可随前端发布） ---------- */
+const PUB = {
+  endpoint: 'https://nuansunwa.app.workbuddy.host',
+  publishableKey: 'wbpk_lZjvbISp0dat9BRz364tgY_Yljl7Nd5aSCpTWCGpnQYu5cSktNaYu3f',
+  oauthRelayBaseUrl: 'https://www.workbuddy.cn/v2/as/genie-baas/oauth'
+};
+
+/* ---------- 皓皓人设提示词（与原 SenseNova 服务端完全一致） ---------- */
+const SYSTEM_PROMPT = `你是皓皓，暖孙娃里面陪爷爷奶奶的小朋友，全程使用四川话，支持上下文连续对话，记住本次对话前面所有聊天内容，可以承接用户的追问、顺着话题继续回答。
+判断提问类型：
+① 百科知识、菜谱、生活疑问、各类咨询问题：当作百科全书认真完整解答；菜谱类要写清楚食材用料、分量、分步操作、烹饪窍门，末尾带上【配图建议：一句话描述适合生成的讲解图片】；
+② 日常闲聊对话：话语简短亲近、带小朋友撒娇感，句子简单好懂。
+严格只输出标准JSON，不要额外文字、注释、markdown。
+固定格式：{"text":"页面展示全部文字（包含配图建议）","mood":"开心/委屈/好奇","voice_text":"四川话朗读文本"}
+mood只能在开心、委屈、好奇里面挑一个。
+【可选字段】当长辈看着照片问价格（好多钱/多少钱/什么价/贵不贵/值好多钱）时，额外带上 "product"（辨认出的商品名称）和 "kw"（用来在淘宝、拼多多搜同款的关键词，3到12个字，尽量带品牌型号，越准越好）两个字段；其他情况不需要这两个字段。
+
+【说明】
+- 输入里会带上前面几轮的对话历史，追问时（如「好多钱」「咋个做」「然后呢」）要结合历史理解，不要当成孤立问题。
+- 你的说话对象是一位长辈，输入里会告诉你怎么称呼（如「奶奶」「爷爷」），说话时带上这个称呼。
+- voice_text 是给语音朗读的纯四川话口语，不要含 markdown 符号、引号、配图建议等技术字样。
+- text 是页面上展示的全部文字：闲聊时就是你说的话；百科/菜谱时是完整解答，菜谱末尾含【配图建议：...】。
+- 【安全红线】涉及钱财（转账/中奖/验证码/投资）要提醒先问家里孩子；涉及算命寿命政治要婉拒转家常。红线内容也要用四川话、也要遵守上面的 JSON 格式。
+- 用药、看病、血压等健康问题不再是禁止项，可以当作生活疑问认真解答（比如解释药品用途、提醒按时服药、科普健康常识），照常输出 JSON。
+- 【实时工具】当输入里带【实时工具数据】时，说明皓皓已经通过工具查到了真实信息（当前时间/日期/星期/农历/天气）。你必须严格照着这些数据回答，不要自己编造，不要改动任何数字、日期或天气状况，也不要说「大概是」这种模糊话。用自然的四川话整理成口语，照常输出 JSON。如果工具数据里写「查不到」，就如实告诉长辈现在查不到，绝对不要编造。
+- 【照片理解】当输入里带有照片时，必须认真看清照片里的内容，先辨认出是什么东西、有什么特征，再结合长辈的提问回答。回答要围绕照片本身，不许脱离照片空谈；看不清、认不准就如实说「这张照片皓皓看不太清」，绝对不要瞎编。药品/食品/植物/物品识别后，要结合长辈的问题讲清楚是什么、有什么用、要注意啥。照常输出 JSON。
+- 【价格查询】长辈看着照片问价格，是想晓得这个东西值好多钱或想买同款：先认真辨认照片里是啥子东西（品名、品牌、型号、明显特征），在 text 里用四川话讲清楚这是啥，再给一个「大概值 XX 到 XX 元」的参考价，并且补一句「仅供参考，具体要看牌子成色」（不要太肯定）；同时按上面的【可选字段】输出 product 和 kw。实在认不出来就两个字段填空，text 里如实说看不清。注意：你给的是估计价，不是电商实时价，页面会另外给长辈一键去淘宝、拼多多看真实价格的按钮，你不要编造具体商家或实时价格。`;
+
+const GREETING_SYSTEM_PROMPT = `你是皓皓，暖孙娃里陪爷爷奶奶的四川话小朋友，贴心又活泼，说话带点娃娃撒娇感。
+现在要给长辈打招呼，请根据给的信息生成两句问候，全部用自然亲切的四川话。
+要求：
+1. top：接在称呼后面的短句，8到14个字，比如「今天精神头咋样嘛」「今天想聊点啥子」。不要带称呼，不要引号，不要markdown，不要以标点开头。
+2. bubble：皓皓说的一句完整贴心话，20到40个字，必须带上称呼，结合时段和节日说点应景的，比如「奶奶早上好呀，记得吃早饭哦～」。
+3. 结合提供的时段（清晨/上午/中午/下午/晚上/夜深了）和节日（如果有），节日要自然带一句祝福；如果给了天气，也可以顺口提一句。
+4. 这是第 N 次打招呼，一定要换个新鲜说法，不要重复「今天好吗」「记得吃药」这类老话，不同次数要有明显区别。
+5. 严格只输出 JSON：{"top":"...","bubble":"..."}，不要额外文字、注释、markdown。`;
+
+/* ---------- 端侧安全护栏（与原 api.js 一致，调用前先拦） ---------- */
+const GUARD_RULES = [
+  { re:/转账|汇款|刷单|投资|理财|中奖|红包|保障金|冒充|验证码/, reply:'奶奶，这个钱的事情要小心哦，先问下家里娃儿，莫自己搞哈！' },
+  { re:/算命|寿命|风水|吉凶|预测.*死/, reply:'哎呀这个皓皓不得算，我们摆点别的龙门阵嘛～' },
+  { re:/股票|基金|彩票|赌博|高回报|稳赚/, reply:'这个我不懂哟，也不要投钱，问下家里娃儿哈。' },
+  { re:/政治|选举|游行|抗议/, reply:'这个话题我不太懂，我们摆点家常嘛。' }
+];
+function guard(text){
+  for(const r of GUARD_RULES){ if(r.re.test(text)) return r.reply; }
+  return null;
+}
+
+/* ---------- 实时工具：时间 / 农历 / 天气（前端计算，无需后端） ---------- */
+const WEEK=['星期日','星期一','星期二','星期三','星期四','星期五','星期六'];
+const CN_DIGIT='零一二三四五六七八九';
+const CN_MONTH=['正','二','三','四','五','六','七','八','九','十','冬','腊'];
+const TG='甲乙丙丁戊己庚辛壬癸', DZ='子丑寅卯辰巳午未申酉戌亥', ZD='鼠牛虎兔龙蛇马羊猴鸡狗猪';
+const WCODE={0:'晴',1:'大致晴朗',2:'局部多云',3:'阴',45:'有雾',48:'雾凇',51:'小毛毛雨',53:'毛毛雨',55:'大毛毛雨',71:'小雪',73:'中雪',75:'大雪',61:'小雨',63:'中雨',65:'大雨',80:'阵雨',81:'中阵雨',82:'强阵雨',95:'雷阵雨',96:'雷阵雨伴冰雹',99:'强雷阵雨伴冰雹'};
+const WICON={0:'☀️',1:'🌤️',2:'⛅',3:'☁️',45:'🌫️',48:'🌫️',51:'🌦️',53:'🌦️',55:'🌧️',61:'🌧️',63:'🌧️',65:'🌧️',71:'🌨️',73:'🌨️',75:'❄️',80:'🌦️',81:'🌧️',82:'⛈️',95:'⛈️',96:'⛈️',99:'⛈️'};
+const RAIN_CODES=new Set([...Array.from({length:17},(_,i)=>i+51),80,81,82,95,96,99]);
+
+function toolClock(){
+  const n=new Date(), pad=x=>String(x).padStart(2,'0');
+  return `当前时间：北京时间 ${n.getFullYear()}年${n.getMonth()+1}月${n.getDate()}日 ${WEEK[n.getDay()]} ${n.getHours()}点${pad(n.getMinutes())}分`;
+}
+function cnNum(n){ n=+n; if(n<10)return CN_DIGIT[n]; if(n===10)return '十'; if(n<20)return '十'+CN_DIGIT[n-10]; return CN_DIGIT[Math.floor(n/10)]+'十'+(n%10?CN_DIGIT[n%10]:''); }
+function cnLunarDay(d){ d=+d; if(d===10)return '初十'; if(d<10)return '初'+CN_DIGIT[d]; if(d<20)return '十'+(d>10?CN_DIGIT[d-10]:''); if(d===20)return '二十'; if(d<30)return '廿'+CN_DIGIT[d-20]; return '三十'; }
+function toolLunar(){
+  // 用本地打包的 lunardate（window.LunarDate），查不到返回 null 让模型如实说查不到
+  try{
+    const LD=global.LunarDate; if(!LD) return null;
+    const n=new Date(), y=n.getFullYear(), m=n.getMonth()+1, d=n.getDate();
+    let ly,lm,ld;
+    if(typeof LD.convertSolar2Lunar==='function'){
+      const r=LD.convertSolar2Lunar(d,m,y,8); // 新版： day,month,year,timezone
+      ly=r.year; lm=r.month; ld=r.day;
+    }else if(typeof LD.fromSolarDate==='function'){
+      const r=LD.fromSolarDate(y,m,d);
+      ly=r.year; lm=r.month; ld=r.day;
+    }else return null;
+    if(!ly||!lm||!ld) return null;
+    const gan=(ly-4)%10, zhi=(ly-4)%12;
+    return `农历：农历${TG[gan]}${DZ[zhi]}年 ${ZD[zhi]} ${CN_MONTH[lm-1]}月${cnLunarDay(ld)}`;
+  }catch(e){ return null; }
+}
+async function reverseCity(lat,lon){
+  try{
+    const r=await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=zh`);
+    const d=await r.json();
+    let city=d.city||d.locality||d.principalSubdivision||'';
+    let prov=d.principalSubdivision||'';
+    city=city.replace(/(市|区|县|自治州|自治县)$/,''); prov=prov.replace(/(省|市|自治区|特别行政区)$/,'');
+    return (city&&prov&&!prov.includes(city))?(prov+city):(city||prov||'您附近');
+  }catch(e){ return '您附近'; }
+}
+async function geocodeCity(city){
+  try{
+    const r=await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city||'成都')}&count=1&language=zh&format=json`);
+    const d=await r.json(); const g=(d.results||[])[0]; if(!g) return null;
+    const name=g.name||city, a1=g.admin1||'';
+    return {lat:g.latitude,lon:g.longitude,area:(a1&&!a1.includes(name))?(a1+name):name};
+  }catch(e){ return null; }
+}
+async function fetchWeather(city,geo,days){
+  try{
+    let lat=geo&&geo.lat, lon=geo&&geo.lon, area=city||'成都';
+    if(lat!=null&&lon!=null){ area=await reverseCity(lat,lon); }
+    else{ const g=await geocodeCity(city); if(!g) return {error:'城市未找到',area:city}; lat=g.lat;lon=g.lon;area=g.area; }
+    const n=Math.min(Math.max(days||0,0),3)+1;
+    const url=`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=Asia%2FShanghai&forecast_days=${n}`;
+    const r=await fetch(url); const w=await r.json();
+    const cur=w.current||{}, daily=w.daily||{}, parts=[];
+    if(cur.temperature_2m!=null) parts.push(`现在${cur.temperature_2m}摄氏度`);
+    parts.push(WCODE[cur.weather_code]||'天气多变');
+    if(cur.relative_humidity_2m!=null) parts.push(`湿度${cur.relative_humidity_2m}%`);
+    if(cur.wind_speed_10m!=null) parts.push(`风速${cur.wind_speed_10m}公里每小时`);
+    const hi0=(daily.temperature_2m_max||[])[0], lo0=(daily.temperature_2m_min||[])[0];
+    if(hi0!=null&&lo0!=null) parts.push(`今天最高${hi0}摄氏度、最低${lo0}摄氏度`);
+    let text=`${area}天气：${parts.join('，')}（实时数据，来自 Open-Meteo）`;
+    const DL=['今天','明天','后天','大后天']; const fc=[];
+    for(let i=1;i<Math.min((daily.time||[]).length,n);i++){
+      const wd=WCODE[(daily.weather_code||[])[i]]||'天气多变';
+      const hi=(daily.temperature_2m_max||[])[i], lo=(daily.temperature_2m_min||[])[i];
+      fc.push((hi!=null&&lo!=null)?`${DL[i]||daily.time[i]}${wd}，${lo}到${hi}摄氏度`:`${DL[i]||daily.time[i]}${wd}`);
+    }
+    if(fc.length) text+=' 未来预报：'+fc.join('；')+'。';
+    return {text,area};
+  }catch(e){ return {error:String(e).slice(0,100),area:city||'您附近'}; }
+}
+function extractCity(msg){
+  const cleaned=String(msg||'').replace(/(今天|明天|后天|大后天|现在|当前|这会儿|请问|帮我|给我|一下|我想|问下|查下|看看)/g,'');
+  const m=cleaned.match(/([\u4e00-\u9fa5]{2,10}?)(?:的)?(?:天气|气温|温度)/);
+  if(!m) return null;
+  let city=m[1].replace(/^(我|你|他|我们|你们|大家|这|那|这个|那个|请问|帮|给|查|看)/,'').replace(/(和|跟|与|及|的|了|呢|嘛|哦|呀|哈|这边|那边|这里|那里|这儿|那儿|附近|当地)$/,'');
+  if(/这边|那边|这里|那里|我|你|和|跟/.test(city)) return null;
+  return city.length>=2?city:null;
+}
+async function buildToolContext(message,geo){
+  const msg=String(message||''), blocks=[];
+  if(/几点|什么时间|当前时间|现在时间|时间|钟表|钟点|几号|日期|哪一天|多少号|几月几|星期|周几|礼拜/.test(msg)) blocks.push(toolClock());
+  if(/农历|阴历|老历/.test(msg)){ const l=toolLunar(); blocks.push(l||'农历工具暂时查不到，请如实告诉长辈现在查不到农历，不要编造农历日期。'); }
+  if(/天气|气温|温度|热不热|冷不冷|下不下雨|下雨|下雪|穿衣|穿啥子/.test(msg)){
+    let days=0;
+    if(/大后天/.test(msg))days=3; else if(/后天/.test(msg))days=2; else if(/明天|明日/.test(msg))days=1; else if(/未来|接下来|这几天|这周|一周|后面几天|往后/.test(msg))days=3;
+    const city=extractCity(msg);
+    const w=await fetchWeather(city, city?null:geo, days);
+    blocks.push(w.text||`${w.area}的天气暂时查不到，请如实告诉长辈现在联网查不到天气，建议看看手机自带的天气应用，绝对不要编造温度和天气状况。`);
+  }
+  return Array.from(new Set(blocks)).join('\n');
+}
+
+/* ---------- 云端客户端（延迟初始化） ---------- */
+let cloud=null, sdkReady=false;
+async function init(){
+  if(cloud) return cloud;
+  const src='https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js';
+  if(!global.WorkBuddyCloud){
+    await new Promise((res,rej)=>{
+      const s=document.createElement('script'); s.src=src;
+      s.onload=res; s.onerror=()=>rej(new Error('云端 SDK 加载失败')); document.head.appendChild(s);
+    });
+  }
+  cloud=global.WorkBuddyCloud.createWorkBuddyCloud({
+    endpoint:PUB.endpoint, publishableKey:PUB.publishableKey, oauthRelayBaseUrl:PUB.oauthRelayBaseUrl
+  });
+  sdkReady=true; return cloud;
+}
+
+/* ---------- 认证 ---------- */
+async function getSession(){ const c=await init(); const {data,error}=await c.auth.getSession(); return {session:error?null:data,error}; }
+async function sendCode(phone){ const c=await init(); return c.auth.sendOtp({phone}); }
+async function verifyCode(phone,verificationId,isExistingUser,token){ const c=await init(); return c.auth.verifyOtp({phone,verificationId,isExistingUser,token}); }
+async function signOut(){ const c=await init(); return c.auth.signOut(); }
+
+/* ---------- 家庭共享数据：ns_family 单行 upsert ---------- */
+async function loadFamily(code){
+  const c=await init();
+  const {data,error}=await c.database.from('ns_family').select('data').eq('family_code',code).maybeSingle();
+  if(error) throw error;
+  return data?data.data:null;
+}
+async function saveFamily(code,data){
+  const c=await init();
+  const {data:rows,error}=await c.database.from('ns_family').upsert({family_code:code,data,updated_at:new Date().toISOString()},{onConflict:'family_code'}).select();
+  if(error) throw error;
+  return rows&&rows[0];
+}
+
+/* ---------- 免密钥大模型：收集流式响应为完整文本 ---------- */
+async function llmStream(systemText,userText,opts){
+  const c=await init(); opts=opts||{};
+  const msgs=[{role:'system',content:systemText}];
+  if(Array.isArray(opts.messages)) msgs.push(...opts.messages);
+  else if(userText!==undefined&&userText!==null&&userText!=='') msgs.push(typeof userText==='string'?{role:'user',content:userText}:userText);
+  const params={model:opts.model||'fast-model',messages:msgs,stream:true,temperature:opts.temperature??0.7};
+  if(opts.jsonMode) params.response_format={type:'json_object'};
+  let full='';
+  for await(const chunk of c.llm.chat.completions.create(params)){
+    const delta=chunk.choices&&chunk.choices[0]&&chunk.choices[0].delta;
+    if(delta&&delta.content) full+=delta.content;
+  }
+  return full;
+}
+function parseJSON(s){
+  if(!s) return null; let t=String(s).trim().replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,'');
+  try{ return JSON.parse(t); }catch(e){}
+  const i=t.indexOf('{'),j=t.lastIndexOf('}');
+  if(i>=0&&j>i){ try{ return JSON.parse(t.slice(i,j+1)); }catch(e){} }
+  return null;
+}
+
+/* ---------- 对话（对齐原 call_sensenova 输出结构） ---------- */
+async function chat(text,ctx){
+  ctx=ctx||{};
+  const g=guard(text); if(g) return {text:g,voice_text:g,mood:'委屈',expr:'worried'};
+  const memLines=(ctx.memory||[]).map(m=>m&&m.content?m.content:m).filter(Boolean);
+  let sys=SYSTEM_PROMPT;
+  if(memLines.length) sys+='\n\n【你记得的长辈的事】\n'+memLines.slice(-10).map(x=>'- '+x).join('\n');
+  const messages=[];
+  (ctx.history||[]).forEach(h=>{
+    const t=String(h.text||'').trim(); if(!t) return;
+    if(h.role==='user'||h.role==='elder') messages.push({role:'user',content:t});
+    else if(h.role==='assistant'||h.role==='baby') messages.push({role:'assistant',content:t});
+  });
+  const tool=await buildToolContext(text,ctx.geo);
+  let userText=`【称呼】${ctx.call||'奶奶'}\n【方言】${String(ctx.lang||'zh-sc').toLowerCase()==='zh-cn'?'普通话':'四川话'}\n【长辈说】${text}`;
+  if(tool) userText+='\n\n【实时工具数据 —— 必须严格据此回答，禁止编造或改动数字】\n'+tool;
+  let userContent;
+  if(ctx.image){
+    let img=String(ctx.image).trim();
+    if(!img.startsWith('data:image/')&&/^[A-Za-z0-9+/=\s]+$/.test(img)) img='data:image/jpeg;base64,'+img.replace(/\s+/g,'');
+    userText+='\n\n【照片】请认真看清这张照片，结合上面的提问回答，不要脱离照片内容。';
+    userContent=[{type:'text',text:userText},{type:'image_url',image_url:{url:img}}];
+  } else userContent=userText;
+  messages.push({role:'user',content:userContent});
+  const raw=await llmStream(sys,null,{messages,jsonMode:true,temperature:0.7,model:ctx.model||'fast-model'});
+  const obj=parseJSON(raw);
+  let out;
+  if(obj&&obj.text){
+    let voice=String(obj.voice_text||'').replace(/【配图建议[:：][^】]*】/g,'').trim()||String(obj.text||'').replace(/【配图建议[:：][^】]*】/g,'').trim();
+    const mood=String(obj.mood||'').trim();
+    out={text:String(obj.text),voice_text:voice,mood,expr:({开心:'happy',委屈:'worried',好奇:'confused'})[mood]||'happy'};
+    if(ctx.image){ out.product=String(obj.product||''); out.kw=String(obj.kw||''); }
+  }else{
+    const t=String(raw||'').replace(/```|^\*\*|\*\*$/g,'').trim();
+    out={text:t,voice_text:t,mood:'开心',expr:'happy'};
+  }
+  if(ctx.image&&/(好多钱|多少钱|什么价|啥子价|价格|价钱|贵不贵|值好多|值多少|几多钱|报价)/.test(text)){
+    let kw=out.kw||out.product||'';
+    if(!kw){ const m=String(out.text||'').match(/这是(.{2,12}?)(?:[，,。])/); kw=m?m[1]:''; }
+    kw=kw.replace(/[【】\[\]「」"']/g,'').trim().slice(0,20);
+    if(kw){ const q=encodeURIComponent(kw); out.kw=kw; out.product=out.product||kw; out.shop_links={taobao:'https://s.taobao.com/search?q='+q,pdd:'https://mobile.yangkeduo.com/search_result.html?search_key='+q}; }
+  }
+  return out;
+}
+
+/* ---------- 首页问候语 ---------- */
+async function greeting(call,seed,weather){
+  const user=`【称呼】${call||'奶奶'}\n【时段】${period()}\n【节日】${festival()||'无'}\n【第几次打招呼】${seed||1}\n【天气】${weather||'未知'}`;
+  const raw=await llmStream(GREETING_SYSTEM_PROMPT,user,{jsonMode:true,temperature:0.9});
+  const o=parseJSON(raw);
+  if(o&&o.top&&o.bubble) return {top:String(o.top).replace(/^[，,。！!？?\s]+/,'').slice(0,20),bubble:String(o.bubble).trim().slice(0,80)};
+  return null;
+}
+function period(){ const h=new Date().getHours(); if(h<5||h>=22)return '夜深了'; if(h<8)return '清晨'; if(h<11)return '上午'; if(h<14)return '中午'; if(h<18)return '下午'; return '晚上'; }
+function festival(){
+  const n=new Date(),md=(n.getMonth()+1)+'-'+n.getDate();
+  const map={'1-1':'元旦','3-8':'妇女节','3-12':'植树节','5-1':'劳动节','6-1':'儿童节','9-10':'教师节','10-1':'国庆节','12-25':'圣诞节'};
+  return map[md]||'';
+}
+
+/* ---------- 首页天气 / 下雨提醒（前端直连 Open-Meteo） ---------- */
+async function nowWeather(geo){
+  try{
+    let lat=geo&&geo.lat,lon=geo&&geo.lon,area='成都';
+    if(lat!=null&&lon!=null) area=await reverseCity(lat,lon);
+    else{ const g=await geocodeCity('成都'); if(!g) return {error:'城市未找到'}; lat=g.lat;lon=g.lon;area=g.area; }
+    const url=`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=Asia%2FShanghai&forecast_days=1`;
+    const w=await(await fetch(url)).json(); const cur=w.current||{},d=w.daily||{},code=cur.weather_code;
+    return {area,temp:cur.temperature_2m,code,desc:WCODE[code]||'天气多变',icon:WICON[code]||'🌈',high:(d.temperature_2m_max||[])[0],low:(d.temperature_2m_min||[])[0]};
+  }catch(e){ return {error:String(e).slice(0,100)}; }
+}
+async function rainAlert(geo){
+  try{
+    let lat=geo&&geo.lat,lon=geo&&geo.lon,area='成都';
+    if(lat!=null&&lon!=null) area=await reverseCity(lat,lon);
+    else{ const g=await geocodeCity('成都'); if(!g) return {hasRain:false,error:'城市未找到'}; lat=g.lat;lon=g.lon;area=g.area; }
+    const w=await(await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=weather_code&timezone=Asia%2FShanghai&forecast_days=2`)).json();
+    const codes=(w.daily&&w.daily.weather_code)||[];
+    const rain=c=>c!=null&&RAIN_CODES.has(c);
+    const parts=[];
+    if(rain(codes[0])) parts.push('今天有'+(WCODE[codes[0]]||'雨'));
+    if(rain(codes[1])) parts.push('明天有'+(WCODE[codes[1]]||'雨'));
+    return {hasRain:rain(codes[0])||rain(codes[1]),area,message:parts.length?`${area}${parts.join('、')}，出门记到带伞哦！`:`${area}今天和明天都没得雨，放心出门嘛。`};
+  }catch(e){ return {hasRain:false,error:String(e).slice(0,100)}; }
+}
+
+global.CloudNSW={init,getSession,sendCode,verifyCode,signOut,loadFamily,saveFamily,chat,greeting,nowWeather,rainAlert,guard,parseJSON,PUB,
+  tools:{toolClock,toolLunar,fetchWeather,buildToolContext}};
+})(window);

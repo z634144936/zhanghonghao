@@ -1,0 +1,363 @@
+/* 暖孙娃 · 黄金矿工（适老化 · 大按钮 · 慢节奏） 独立模块 window.GM */
+(function () {
+  'use strict';
+
+  var W = 360, H = 430;              /* 逻辑画布尺寸 */
+  var PIVOT = { x: W / 2, y: 34 };    /* 钩子支点 */
+  var MAX_LEN = 480;
+  var SWING_LIMIT = 1.35;             /* 摆动幅度（弧度） */
+  var SAVE_KEY = 'nuanSunWa.gm';
+
+  /* 物体类型：价值 / 重量 / 显示（自绘图形，兼容老手机，不依赖 emoji 字体） */
+  var KINDS = [
+    { id: 'goldS', r: 16, value: 50, weight: 1, color: '#FFCE3A', label: '50', shape: 'coin' },
+    { id: 'goldL', r: 25, value: 200, weight: 2.2, color: '#FFB520', label: '200', shape: 'bag' },
+    { id: 'gem', r: 16, value: 300, weight: 1, color: '#49C1F0', label: '300', shape: 'gem' },
+    { id: 'rock', r: 27, value: 15, weight: 4, color: '#9E968A', label: '15', shape: 'rock' }
+  ];
+
+  var G = { onToast: null, onCheer: null, onWin: null, onLose: null, onScore: null, onTime: null };
+
+  var canvas, ctx, raf = null, lastTs = 0, running = false;
+  var state = {
+    level: 1, score: 0, target: 300, timeLeft: 90,
+    phase: 'swing', angle: 0, swingDir: 1, ropeLen: 0,
+    grabbed: null, objects: [], bombs: 2, over: false,
+    unlocked: 1
+  };
+
+  function loadSave() {
+    try { var s = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); return s.unlocked || 1; }
+    catch (e) { return 1; }
+  }
+  function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ unlocked: state.unlocked })); } catch (e) {} }
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+
+  /* 生成物体，避免重叠 */
+  function genObjects(level) {
+    var arr = [];
+    var count = 7 + Math.min(4, Math.floor(level / 3));
+    var tries = 0;
+    while (arr.length < count && tries++ < 400) {
+      var kind;
+      var roll = Math.random();
+      if (level <= 2) kind = roll < 0.5 ? KINDS[0] : (roll < 0.75 ? KINDS[2] : (roll < 0.92 ? KINDS[1] : KINDS[3]));
+      else kind = roll < 0.38 ? KINDS[0] : (roll < 0.62 ? KINDS[2] : (roll < 0.86 ? KINDS[1] : KINDS[3]));
+      var o = {
+        kind: kind,
+        x: rand(34, W - 34),
+        y: rand(120, H - 42),
+        r: kind.r,
+        dead: false
+      };
+      var ok = true;
+      for (var i = 0; i < arr.length; i++) {
+        var p = arr[i];
+        var dx = p.x - o.x, dy = p.y - o.y;
+        if (Math.sqrt(dx * dx + dy * dy) < p.r + o.r + 12) { ok = false; break; }
+      }
+      if (ok) arr.push(o);
+    }
+    return arr;
+  }
+
+  function startLevel(level) {
+    state.level = level;
+    state.score = 0;
+    state.target = 320 + (level - 1) * 120;
+    state.timeLeft = level <= 2 ? 95 : 85;
+    state.phase = 'swing'; state.angle = 0; state.swingDir = 1;
+    state.ropeLen = 0; state.grabbed = null; state.bombs = 2;
+    state.over = false;
+    state.objects = genObjects(level);
+    emitHUD();
+    if (G.onCheer) G.onCheer('点大按钮放钩子，抓金子得高分，慢慢来～');
+    startLoop();
+  }
+
+  function newGame() { startLevel(1); }
+
+  function emitHUD() {
+    var q = function (s) { return document.querySelector(s); };
+    var lv = q('#gm-level'); if (lv) lv.textContent = '第 ' + state.level + ' 关';
+    var sc = q('#gm-score'); if (sc) sc.textContent = state.score;
+    var tg = q('#gm-target'); if (tg) tg.textContent = state.target;
+    var tm = q('#gm-time'); if (tm) tm.textContent = Math.ceil(state.timeLeft) + ' 秒';
+    var bm = q('#gm-bomb-n'); if (bm) bm.textContent = state.bombs;
+    var drop = q('#gm-drop'); if (drop) drop.textContent = state.phase === 'swing' ? '放钩子' : (state.phase === 'extend' ? '钩子出去啦…' : '收钩中…');
+    if (G.onScore) G.onScore(state.score, state.target);
+    if (G.onTime) G.onTime(Math.ceil(state.timeLeft));
+  }
+
+  /* ---------- 画布绘制 ---------- */
+  function setupCanvas() {
+    if (!canvas) canvas = document.getElementById('gm-canvas');
+    if (!canvas) return false;
+    var dpr = window.devicePixelRatio || 1;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return true;
+  }
+
+  function hookTip() {
+    return {
+      x: PIVOT.x + Math.sin(state.angle) * state.ropeLen,
+      y: PIVOT.y + Math.cos(state.angle) * state.ropeLen
+    };
+  }
+
+  /* 自绘单个物体（可在任意位置绘制，供抓取时跟随钩子） */
+  function drawObject(o, x, y) {
+    var r = o.r, k = o.kind;
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
+    if (k.shape === 'coin') {
+      /* 金币：外圈深色 + 内圈亮色 + 分值 */
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#E8A800'; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#B97800'; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, r - 6, 0, Math.PI * 2);
+      ctx.strokeStyle = '#FFE37A'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = '#7A4E00'; ctx.font = 'bold 13px sans-serif';
+      ctx.fillText(k.label, x, y + 1);
+    } else if (k.shape === 'bag') {
+      /* 钱袋 */
+      ctx.beginPath();
+      ctx.moveTo(x, y - r + 4);
+      ctx.bezierCurveTo(x - r, y - r + 6, x - r - 2, y + r, x, y + r);
+      ctx.bezierCurveTo(x + r + 2, y + r, x + r, y - r + 6, x, y - r + 4);
+      ctx.closePath();
+      ctx.fillStyle = k.color; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#B97800'; ctx.stroke();
+      ctx.strokeStyle = '#8A5A00'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(x - 8, y - r + 6); ctx.lineTo(x + 8, y - r + 6); ctx.stroke();
+      ctx.fillStyle = '#7A4E00'; ctx.font = 'bold 15px sans-serif';
+      ctx.fillText(k.label, x, y + 4);
+    } else if (k.shape === 'gem') {
+      /* 钻石：菱形 */
+      ctx.beginPath();
+      ctx.moveTo(x, y - r); ctx.lineTo(x + r, y - r * 0.3);
+      ctx.lineTo(x, y + r); ctx.lineTo(x - r, y - r * 0.3);
+      ctx.closePath();
+      ctx.fillStyle = k.color; ctx.fill();
+      ctx.lineWidth = 2.5; ctx.strokeStyle = '#1F88B8'; ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x - r, y - r * 0.3); ctx.lineTo(x + r, y - r * 0.3);
+      ctx.moveTo(x, y - r); ctx.lineTo(x, y + r);
+      ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = '#0B5878'; ctx.font = 'bold 11px sans-serif';
+      ctx.fillText(k.label, x, y + r * 0.45);
+    } else {
+      /* 石头：不规则灰块 */
+      ctx.beginPath();
+      for (var i = 0; i < 8; i++) {
+        var a = i / 8 * Math.PI * 2;
+        var rr = r * (0.82 + 0.18 * Math.sin(i * 2.3));
+        var px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = k.color; ctx.fill();
+      ctx.lineWidth = 2.5; ctx.strokeStyle = '#6E675E'; ctx.stroke();
+      ctx.fillStyle = '#4A443C'; ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('石头 ' + k.label, x, y + 1);
+    }
+    ctx.restore();
+  }
+
+  function draw() {
+    if (!ctx) return;
+    ctx.clearRect(0, 0, W, H);
+
+    /* 矿洞背景 */
+    var grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, '#EBD3A8');
+    grad.addColorStop(0.5, '#D9B684');
+    grad.addColorStop(1, '#B98E5C');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    /* 土层纹理 */
+    ctx.strokeStyle = 'rgba(120,80,40,.14)'; ctx.lineWidth = 2;
+    for (var y = 70; y < H; y += 46) {
+      ctx.beginPath();
+      for (var x = 0; x <= W; x += 20) {
+        var yy = y + Math.sin(x * 0.05 + y) * 3;
+        if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+      }
+      ctx.stroke();
+    }
+
+    /* 物体（自绘：金币/钱袋/钻石/石头，中间标分数） */
+    state.objects.forEach(function (o) { drawObject(o, o.x, o.y); });
+
+    /* 绳子 + 钩子 */
+    var tip = hookTip();
+    ctx.strokeStyle = '#6E5238'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(PIVOT.x, PIVOT.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
+
+    ctx.save();
+    ctx.translate(tip.x, tip.y);
+    ctx.rotate(-state.angle);
+    ctx.strokeStyle = '#4A3826'; ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, -2); ctx.lineTo(-11, 10);
+    ctx.moveTo(0, -2); ctx.lineTo(11, 10);
+    ctx.moveTo(-11, 10); ctx.lineTo(-7, 17);
+    ctx.moveTo(11, 10); ctx.lineTo(7, 17);
+    ctx.stroke();
+    ctx.restore();
+    if (state.grabbed) {
+      /* 抓到的物体跟随钩子（画布坐标） */
+      drawObject(state.grabbed, tip.x, tip.y + 26);
+    }
+
+    /* 顶部矿工：自绘安全帽小人（不依赖 emoji） */
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.beginPath(); ctx.arc(PIVOT.x, PIVOT.y + 2, 12, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFD9A8'; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = '#B98E5C'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(PIVOT.x, PIVOT.y - 6, 12, Math.PI, 0);
+    ctx.fillStyle = '#FFC107'; ctx.fill();
+    ctx.fillStyle = '#5A4028'; ctx.font = 'bold 10px sans-serif';
+    ctx.fillText('•  •', PIVOT.x, PIVOT.y + 3);
+    ctx.restore();
+  }
+
+  /* ---------- 游戏循环 ---------- */
+  function tick(ts) {
+    if (!running) return;
+    var dt = Math.min(0.05, (ts - lastTs) / 1000 || 0);
+    lastTs = ts;
+
+    if (!state.over) {
+      state.timeLeft -= dt;
+      if (state.timeLeft <= 0) {
+        state.timeLeft = 0;
+        emitHUD();
+        endLevel(false);
+      } else {
+        if (state.phase === 'swing') {
+          state.angle += state.swingDir * 1.25 * dt;
+          if (state.angle > SWING_LIMIT) { state.angle = SWING_LIMIT; state.swingDir = -1; }
+          if (state.angle < -SWING_LIMIT) { state.angle = -SWING_LIMIT; state.swingDir = 1; }
+        } else if (state.phase === 'extend') {
+          state.ropeLen += 320 * dt;
+          var tip = hookTip();
+          var hit = null;
+          for (var i = 0; i < state.objects.length; i++) {
+            var o = state.objects[i];
+            if (o.dead) continue;
+            var dx = o.x - tip.x, dy = o.y - tip.y;
+            if (Math.sqrt(dx * dx + dy * dy) < o.r + 16) { hit = o; break; }
+          }
+          if (hit) {
+            state.grabbed = hit;
+            state.phase = 'retract';
+          } else if (state.ropeLen > MAX_LEN || tip.y > H - 6 || tip.x < 6 || tip.x > W - 6) {
+            state.phase = 'retract';
+          }
+        } else if (state.phase === 'retract') {
+          var speed = state.grabbed ? (250 / Math.max(1, state.grabbed.kind.weight)) : 420;
+          state.ropeLen -= speed * dt;
+          if (state.ropeLen <= 6) {
+            if (state.grabbed) {
+              state.score += state.grabbed.kind.value;
+              state.grabbed.dead = true;
+              if (G.onCheer) {
+                var nm = state.grabbed.kind.shape === 'gem' ? '钻石' : (state.grabbed.kind.shape === 'rock' ? '石头' : '金子');
+                G.onCheer('抓到' + nm + ' 啦，加 ' + state.grabbed.kind.value + ' 分！');
+              }
+              state.grabbed = null;
+              if (state.score >= state.target) { emitHUD(); endLevel(true); return; }
+            }
+            state.ropeLen = 0;
+            state.phase = 'swing';
+          }
+        }
+        emitHUD();
+      }
+    }
+    draw();
+    raf = requestAnimationFrame(tick);
+  }
+
+  function startLoop() {
+    if (raf) cancelAnimationFrame(raf);
+    running = true; lastTs = performance.now();
+    raf = requestAnimationFrame(tick);
+  }
+  function stopLoop() {
+    running = false;
+    if (raf) { cancelAnimationFrame(raf); raf = null; }
+  }
+
+  function dropHook() {
+    if (state.over || state.phase !== 'swing') return;
+    state.phase = 'extend';
+    emitHUD();
+  }
+
+  function useBomb() {
+    if (state.over) return;
+    if (state.bombs <= 0) { if (G.onToast) G.onToast('炸药用完啦'); return; }
+    if (!state.grabbed) { if (G.onToast) G.onToast('抓到石头后再用炸药哦'); return; }
+    state.grabbed.dead = true;
+    state.grabbed = null;
+    state.bombs--;
+    state.ropeLen = Math.max(0, state.ropeLen - 120);
+    emitHUD();
+    if (G.onCheer) G.onCheer('轰！把石头炸掉咯～');
+  }
+
+  function endLevel(win) {
+    stopLoop();
+    state.over = true;
+    state.phase = 'over';
+    emitHUD();
+    if (win) {
+      var id = state.level;
+      state.unlocked = Math.max(state.unlocked, Math.min(20, id + 1));
+      persist();
+      if (G.onWin) G.onWin(id, state.score);
+    } else {
+      if (G.onLose) G.onLose(state.level, state.score, state.target);
+    }
+  }
+
+  function bind() {
+    var d = document.getElementById('gm-drop'); if (d) d.addEventListener('click', dropHook);
+    var b = document.getElementById('gm-bomb'); if (b) b.addEventListener('click', useBomb);
+    var n = document.getElementById('gm-new'); if (n) n.addEventListener('click', function () { startLevel(state.level); });
+    var cv = document.getElementById('gm-canvas');
+    if (cv) cv.addEventListener('click', dropHook);
+  }
+
+  G.init = bind;
+  G.start = function (level) {
+    var lv = level || 1;
+    state.unlocked = loadSave();
+    if (!setupCanvas()) return;
+    startLevel(lv);
+  };
+  G.stop = stopLoop;
+  G.newGame = newGame;
+  G.drop = dropHook;
+  G.bomb = useBomb;
+  G.getSave = function () { return { unlocked: state.unlocked }; };
+  G.getState = function () {
+    return {
+      level: state.level, score: state.score, target: state.target,
+      timeLeft: Math.ceil(state.timeLeft), phase: state.phase,
+      bombs: state.bombs, over: state.over, objects: state.objects.length,
+      grabbed: !!state.grabbed, unlocked: state.unlocked
+    };
+  };
+  G.setUnlocked = function (v) { state.unlocked = v | 0; persist(); };
+
+  window.GM = G;
+})();
