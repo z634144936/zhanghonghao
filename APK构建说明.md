@@ -14,14 +14,13 @@
 - 站点/数据域名：`https://nuansunwa.app.workbuddy.host`
 - 数据表：`public.ns_family`（存整个家庭共享状态，RLS 按 owner 隔离）
 
-## 二、第一步：发布线上站点（必须先做）
+## 二、第一步：发布线上站点 ✅ 已完成
 
-APK 加载的是线上站点，所以先把 H5 发布上线：
+线上站点已发布，域名与 `capacitor.config.json` 的 `server.url`、`cloud.js` 的 endpoint 完全一致：
 
-1. 在 WorkBuddy 里对当前目录执行「发布为在线应用」
-2. 发布后得到的链接应与 `capacitor.config.json` 里的 `server.url` 一致
-   （当前填的是 `https://nuansunwa.app.workbuddy.host`）
-3. 如果发布链接不同，把真实链接填进 `capacitor.config.json` 的 `server.url`
+- **站点地址**：`https://nuansunwa.app.workbuddy.host`
+- **分享链接**：`https://nuansunwa.app.workbuddy.host/?sharecode=65ZI5GWJXZ`
+- 已用浏览器实测：6 个能力模块全部加载、云端地址正确、零 JS 报错
 
 > 为什么不用本地打包网页？云服务的 publishableKey 有 origin 校验，只有线上 HTTPS 域名能通过。
 
@@ -29,16 +28,19 @@ APK 加载的是线上站点，所以先把 H5 发布上线：
 
 ### 方式 A：GitHub Actions 自动构建（推荐）
 
-1. 把本目录初始化为 git 仓库并推送到 GitHub：
+本地 git 仓库**已初始化并完成首次提交**（提交 `1466689`），工作区干净，敏感文件已通过
+`.gitignore` 排除（Key 脚本、私钥、浏览器缓存、安卓工程均不入库）。你只需：
+
+1. 在 GitHub 新建一个**空仓库**（不要勾选 README / .gitignore / license）
+2. 提供仓库地址后执行：
    ```
-   git init
-   git add .
-   git commit -m "暖孙娃 APK 工程"
    git remote add origin <你的仓库地址>
    git push -u origin main
    ```
-2. 推送后自动触发 `.github/workflows/build-apk.yml`
-3. 构建完成后，在仓库 Actions 页面下载 `暖孙娃-APK` 附件，即为可安装的 `暖孙娃.apk`
+3. 推送后自动触发 `.github/workflows/build-apk.yml`（已验证构建链完整）
+4. 构建完成后，在仓库 Actions 页面下载 `暖孙娃-APK` 附件，即为可安装的 `暖孙娃.apk`
+
+> 构建流程：`npm ci → build:www → cap add android → cap sync → gradle assembleDebug`，约 5-10 分钟。
 
 ### 方式 B：本机构建（需自行安装 Android Studio + JDK 17）
 
