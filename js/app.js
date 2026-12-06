@@ -1707,8 +1707,8 @@ function gateReset(){
   $('#lg-phone').addEventListener('click',gatePhone);
   $('#lg-code').addEventListener('click',gateByCode);
 }
-$('#lg-phone') && $('#lg-phone').addEventListener('click',gatePhone);
-$('#lg-code') && $('#lg-code').addEventListener('click',gateByCode);
+/* 门禁点击由 gate.js 内联 onclick 全权接管，这里不再绑定（避免双触发）。
+   gateDone/gatePhone 等函数保留仅为兼容旧调用，正常流程不再走它们。 */
 
 /* 启动云同步：检查登录态，登录后拉取云端数据 */
 (async function bootCloud(){
@@ -1731,13 +1731,9 @@ $('#lg-code') && $('#lg-code').addEventListener('click',gateByCode);
       }
     }
   }catch(e){ console.warn('[bootCloud]',e&&e.message||e); }
-  // 首次启动门禁：没登录就不能进（在登录态检查完成后再决定）
-  try{
-    const logged=!!(window.CloudSync&&CloudSync.isLoggedIn());
-    const gate=$('#login-gate');
-    if(gate) gate.classList.toggle('hidden',logged);
-    updateCloudAccountUI();
-  }catch(e){ console.warn('[gate]',e&&e.message||e); }
+  // 门禁由 gate.js 独立管理（它在最前面加载、只读真实 token）。
+  // 这里绝不再 toggle 门禁：SDK 的空壳 session 会导致误判为已登录、把门禁关掉。
+  updateCloudAccountUI();
 })();
 
 console.log('暖孙娃原型已加载', S);

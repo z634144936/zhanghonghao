@@ -553,10 +553,11 @@
       <h2>先登录家庭账号</h2>
       <p>登录一次，皓皓就能联网陪您聊天、记住全家的事。<br>以后打开不用再登录。</p>
       <div class="lg-steps">
-        <button class="btn btn-primary btn-huge" id="lg-phone">用手机号登录</button>
-        <button class="btn btn-ghost btn-huge" id="lg-code">孩子已登录？用家庭码连接</button>
+        <button class="btn btn-primary btn-huge" id="lg-phone" onclick="window.__GATE__&&window.__GATE__.dispatch('lg-phone')">用手机号登录</button>
+        <button class="btn btn-ghost btn-huge" id="lg-code" onclick="window.__GATE__&&window.__GATE__.dispatch('lg-code')">孩子已登录？用家庭码连接</button>
       </div>
       <div class="lg-hint" id="lg-hint"></div>
+      <div class="lg-build" id="lg-build">版本 v8 · 2026-12-07</div>
     </div>
   </div>
 
@@ -565,18 +566,20 @@
     <div class="modal-card" id="modal-card"></div>
   </div>
   <div class="toast" id="toast"></div>
+  <div class="ver-watermark">v8 · 12-07</div>
 </div>
 
+<script src="js/gate.js?v=8"></script>
 <script src="assets/vendor/lunardate.bundle.js"></script>
-<script src="js/cloud.js?v=51"></script>
-<script src="js/sync.js?v=51"></script>
-<script src="js/voice.js?v=51"></script>
-<script src="js/apk.js?v=51"></script>
-<script src="js/api.js?v=51"></script>
-<script src="js/viseme-map.js?v=51"></script>
-<script src="js/viseme.js?v=51"></script>
-<script src="js/match3.js?v=51"></script>
-<script src="js/goldminer.js?v=51"></script>
-<script src="js/app.js?v=51"></script>
+<script src="js/cloud.js?v=52"></script>
+<script src="js/sync.js?v=52"></script>
+<script src="js/voice.js?v=52"></script>
+<script src="js/apk.js?v=52"></script>
+<script src="js/api.js?v=52"></script>
+<script src="js/viseme-map.js?v=52"></script>
+<script src="js/viseme.js?v=52"></script>
+<script src="js/match3.js?v=52"></script>
+<script src="js/goldminer.js?v=52"></script>
+<script src="js/app.js?v=52"></script>
 </body>
 </html>
