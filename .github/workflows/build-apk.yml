@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -40,11 +43,24 @@ jobs:
         run: cd android && chmod +x ./gradlew && ./gradlew assembleDebug
 
       - name: 重命名 APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk 暖孙娃.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk nuansunwa.apk
+
+      # artifact 需要登录才能下；Release 资产是公开直链，任何设备都能直接下载安装
+      - name: 发布到 Release（公开直链）
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-build-${{ github.run_number }}
+          name: 暖孙娃 APK #${{ github.run_number }}
+          body: |
+            自动构建产物，提交 ${{ github.sha }}
+            直链：https://github.com/z634144936/zhanghonghao/releases/latest/download/nuansunwa.apk
+          files: nuansunwa.apk
+          prerelease: false
+          make_latest: true
 
       - name: 上传 APK 附件
         uses: actions/upload-artifact@v4
         with:
           name: 暖孙娃-APK
-          path: 暖孙娃.apk
+          path: nuansunwa.apk
           retention-days: 90
