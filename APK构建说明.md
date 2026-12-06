@@ -42,6 +42,14 @@
 
 > 构建流程：`npm ci → build:www → cap add android → cap sync → gradle assembleDebug`，约 5-10 分钟。
 
+**本次实际构建记录（2026-12-06）：**
+- 仓库：`https://github.com/z634144936/zhanghonghao.git`（分支 main）
+- 构建 Run #1：`https://github.com/z634144936/zhanghonghao/actions/runs/47617888016`
+- 状态：✅ success，产物 `暖孙娃-APK`（约 39.6MB）
+- **下载方式**：登录 GitHub → 仓库 Actions → 点开该次构建 → 页面底部 Artifacts 区下载 `暖孙娃-APK`（zip），
+  解压后得到 `暖孙娃.apk`。Artifact 下载需 GitHub 登录，匿名 API 无法下载（属 GitHub 限制）。
+- 重新构建：以后改了网页代码，本地 `git add -A && git commit -m "更新" && git push` 即会自动重新出包。
+
 ### 方式 B：本机构建（需自行安装 Android Studio + JDK 17）
 
 ```
