@@ -536,13 +536,27 @@ body.font-1 .viewport{zoom:.94}
 @media (max-width:520px){
   html,body{width:100%;max-width:100%;overflow-x:hidden}
   body{padding:0;display:block}
-  :root{--phone-w:100vw;--phone-h:100vh}
+  :root{--phone-w:100vw;--phone-h:100dvh}
   .stage{width:100%;max-width:100%}
   .stage-head{display:none}            /* 真机全屏：隐藏演示用的长辈/子女端切换栏 */
-  .phone{border-radius:0;box-shadow:none;height:100vh;width:100vw;margin:0}
-  .viewport{width:100%;overflow-x:hidden}
-  .screen{padding-bottom:8px;overflow-x:hidden}
-  .home-bottom{grid-template-columns:repeat(4,minmax(0,1fr));padding:10px 8px 12px;gap:6px}
+  /* 真机自带系统状态栏/手势条，演示用的模拟状态栏一律去掉（顶部那条空框就是它） */
+  .statusbar,.home-indicator{display:none}
+  .phone{
+    border-radius:0;box-shadow:none;margin:0;
+    width:100vw;height:100vh;height:100dvh;
+    padding-top:env(safe-area-inset-top);
+  }
+  .viewport{width:100%;overflow-x:hidden;flex:1 1 auto;min-height:0}
+  .screen{padding-bottom:0;overflow-x:hidden}
+  /* 底部四宫格固定贴住可视区底部：不受 100vh 与真实视口高度差、系统导航栏影响 */
+  .home-bottom{
+    position:fixed;left:0;right:0;bottom:0;z-index:40;
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    padding:10px 8px calc(10px + env(safe-area-inset-bottom));gap:6px;
+  }
+  /* 给固定底栏留出滚动余量，内容滚到底不会被遮住 */
+  #el-home .home-top{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+  .chat-controls{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
   .quick-card{padding:8px 0;font-size:13px}
   .qc-icon{width:38px;height:38px;font-size:20px}
 }
