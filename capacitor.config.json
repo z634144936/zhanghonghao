@@ -3,7 +3,7 @@
   "appName": "暖孙娃",
   "webDir": "www",
   "server": {
-    "url": "https://nuansunwa.app.workbuddy.host",
+    "url": "https://nuansunwa.app.workbuddy.host/?sharecode=65ZI5GWJXZ",
     "androidScheme": "https",
     "allowNavigation": ["nuansunwa.app.workbuddy.host", "*.workbuddy.host", "*.workbuddy.cn"]
   },
