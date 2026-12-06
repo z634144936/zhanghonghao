@@ -1,0 +1,35 @@
+<view class="page">
+
+  <view wx:if="{{authState === 'checking'}}" class="state-box"><text class="state-text">正在检查登录状态…</text></view>
+  <login-panel wx:elif="{{authState === 'signed-out'}}" bind:signedin="onSignedIn" />
+
+  <block wx:else>
+    <view class="profile-card">
+      <view class="avatar">👤</view>
+      <view class="profile-info">
+        <text class="profile-name">{{user.name}}</text>
+        <text class="profile-phone">{{user.phone || '已登录'}}</text>
+      </view>
+    </view>
+
+    <view class="card">
+      <text class="card-title">家庭码</text>
+      <text class="family-code">{{familyCode}}</text>
+      <text class="code-tip">把这个码念给家里的老人核对，确认是同一家人</text>
+    </view>
+
+    <view class="card bind-card">
+      <text class="card-title">老人端联网</text>
+      <text class="code-tip">老人在 APK 里点「让皓皓变聪明」→「用家庭码连接」，把下面的码发给他粘贴即可，不用记手机号。</text>
+      <button class="bind-btn" bindtap="makeBindCode">复制家庭码发给老人</button>
+      <text wx:if="{{bindCode}}" class="bind-code">{{bindCode}}</text>
+    </view>
+
+    <view class="card about-card">
+      <text class="about-line">暖孙娃 · 子女端</text>
+      <text class="about-sub">和老人端共用同一个账号，消息与提醒实时同步</text>
+    </view>
+
+    <view class="logout-btn" bindtap="logout">退出登录</view>
+  </block>
+</view>

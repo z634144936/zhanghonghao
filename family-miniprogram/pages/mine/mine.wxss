@@ -1,0 +1,56 @@
+.page { min-height: 100vh; padding-bottom: 60rpx; }
+
+.profile-card {
+    background: linear-gradient(135deg, #F0983C, #f5b26b);
+    margin: 28rpx;
+    border-radius: 28rpx;
+    padding: 44rpx 36rpx;
+    display: flex;
+    align-items: center;
+    gap: 28rpx;
+    color: #fff;
+}
+.avatar {
+    width: 110rpx; height: 110rpx; border-radius: 50%;
+    background: rgba(255,255,255,0.25);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 60rpx;
+}
+.profile-info { display: flex; flex-direction: column; gap: 8rpx; }
+.profile-name { font-size: 38rpx; font-weight: 800; }
+.profile-phone { font-size: 26rpx; opacity: 0.9; }
+
+.family-code {
+    display: block; font-size: 72rpx; font-weight: 800;
+    color: #f08a3c; letter-spacing: 8rpx; text-align: center;
+    margin: 20rpx 0;
+}
+.code-tip { display: block; font-size: 24rpx; color: #999; text-align: center; line-height: 1.6; }
+
+.about-card { text-align: center; }
+.about-line { display: block; font-size: 28rpx; font-weight: 700; color: #666; }
+.about-sub { display: block; font-size: 24rpx; color: #aaa; margin-top: 12rpx; line-height: 1.6; }
+
+.logout-btn {
+    margin: 48rpx 28rpx;
+    background: #fff;
+    color: #e05252;
+    font-size: 30rpx;
+    font-weight: 700;
+    text-align: center;
+    padding: 28rpx;
+    border-radius: 24rpx;
+    box-shadow: 0 6rpx 24rpx rgba(180, 120, 60, 0.08);
+}
+
+.bind-card { margin-top: 24rpx; }
+.bind-btn {
+    margin-top: 20rpx; background: #e8f4ff; color: #1e4e86;
+    font-size: 28rpx; font-weight: 800; border-radius: 20rpx;
+    padding: 22rpx; border: 2rpx solid #7fb2e8;
+}
+.bind-code {
+    display: block; margin-top: 16rpx; font-size: 20rpx; color: #555;
+    word-break: break-all; line-height: 1.5; max-height: 160rpx; overflow-y: auto;
+    background: #f8f8f8; padding: 16rpx; border-radius: 12rpx;
+}

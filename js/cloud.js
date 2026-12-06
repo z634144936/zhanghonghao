@@ -158,14 +158,26 @@ async function buildToolContext(message,geo){
 
 /* ---------- 云端客户端（延迟初始化） ---------- */
 let cloud=null, sdkReady=false;
+/* SDK 本地化：离线包里没有外网 CDN 时也要能用。
+   顺序：本地 assets/vendor → CDN 兜底（老线上站点仍可用）。 */
+function loadScript(src){
+  return new Promise((res,rej)=>{
+    const s=document.createElement('script'); s.src=src;
+    s.onload=()=>res(true); s.onerror=()=>rej(new Error('加载失败:'+src));
+    document.head.appendChild(s);
+  });
+}
 async function init(){
   if(cloud) return cloud;
-  const src='https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js';
   if(!global.WorkBuddyCloud){
-    await new Promise((res,rej)=>{
-      const s=document.createElement('script'); s.src=src;
-      s.onload=res; s.onerror=()=>rej(new Error('云端 SDK 加载失败')); document.head.appendChild(s);
-    });
+    const local='assets/vendor/workbuddy-cloud-sdk.global.js';
+    const cdn='https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js';
+    let ok=false;
+    try{ await loadScript(local); ok=!!global.WorkBuddyCloud; }catch(e){}
+    if(!ok){
+      try{ await loadScript(cdn); ok=!!global.WorkBuddyCloud; }catch(e){}
+    }
+    if(!ok) throw new Error('云端 SDK 加载失败');
   }
   cloud=global.WorkBuddyCloud.createWorkBuddyCloud({
     endpoint:PUB.endpoint, publishableKey:PUB.publishableKey, oauthRelayBaseUrl:PUB.oauthRelayBaseUrl

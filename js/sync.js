@@ -89,5 +89,41 @@ async function signOut(){
   loggedIn=false; session=null;
 }
 
-global.CloudSync={init,isLoggedIn,getUser,getFamilyCode,sendCode,verifyCode,schedulePush,pushNow,pull,signOut,slim,FAMILY_CODE};
+/* ---------- 家庭码绑定：把登录态从子女端传给长辈端 ----------
+   会话存在 localStorage 的 workbuddy-cloud.session.<publishableKey>。
+   子女端导出成一段可复制的码；长辈端粘贴后写入本地并刷新 SDK。
+   只在家庭内部传递，不经过任何第三方服务器。 */
+const SESSION_KEY='workbuddy-cloud.session.'+(window.CloudNSW&&CloudNSW.PUB&&CloudNSW.PUB.publishableKey||'wbpk_lZjvbISp0dat9BRz364tgY_Yljl7Nd5aSCpTWCGpnQYu5cSktNaYu3f');
+function b64encode(str){
+  return btoa(unescape(encodeURIComponent(str))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function b64decode(str){
+  str=String(str).trim().replace(/-/g,'+').replace(/_/g,'/');
+  while(str.length%4) str+='=';
+  return decodeURIComponent(escape(atob(str)));
+}
+/* 导出：返回 'NSW1.<base64>' 形式的家庭绑定码 */
+function exportBindCode(){
+  const raw=localStorage.getItem(SESSION_KEY);
+  if(!raw) throw new Error('请先登录家庭账号');
+  const s=JSON.parse(raw);
+  if(!s||!s.accessToken||!s.refreshToken) throw new Error('登录态不完整，请重新登录');
+  return 'NSW1.'+b64encode(JSON.stringify({a:s.accessToken,r:s.refreshToken,e:s.expiresAt,u:s.user}));
+}
+/* 导入：校验码 → 写入 localStorage → 重建 SDK 会话 */
+async function importBindCode(code){
+  code=String(code||'').trim();
+  if(!code.startsWith('NSW1.')) throw new Error('家庭码格式不对，应 NSW1. 开头');
+  let obj;
+  try{ obj=JSON.parse(b64decode(code.slice(5))); }catch(e){ throw new Error('家庭码已损坏，请重新复制'); }
+  if(!obj||!obj.a||!obj.r||!obj.e||!obj.u) throw new Error('家庭码内容不完整');
+  const session={accessToken:obj.a,refreshToken:obj.r,expiresAt:obj.e,user:obj.u};
+  localStorage.setItem(SESSION_KEY,JSON.stringify(session));
+  // 重建 SDK 实例，让它读到新写入的会话
+  session=session; loggedIn=true;
+  try{ const r=await CloudNSW.getSession(); if(r&&r.session) session=r.session; loggedIn=!!session; }catch(e){}
+  return loggedIn;
+}
+
+global.CloudSync={init,isLoggedIn,getUser,getFamilyCode,sendCode,verifyCode,schedulePush,pushNow,pull,signOut,slim,FAMILY_CODE,exportBindCode,importBindCode,SESSION_KEY};
 })(window);

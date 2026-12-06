@@ -127,6 +127,16 @@ button{cursor:pointer;border:none;background:none}
 .dr-body b{display:block;font-size:15px;font-weight:900;color:var(--brown)}
 .dr-body span{display:block;font-size:13px;color:var(--brown2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 .dr-arrow{font-size:24px;color:var(--orange);font-weight:800}
+/* 未登录引导：让皓皓变聪明（一键进家庭账号） */
+.cloud-banner{width:calc(100% - 28px);margin-top:9px;display:flex;align-items:center;gap:10px;background:linear-gradient(135deg,#E8F4FF 0%,#D6E9FF 100%);border:2px solid #7FB2E8;border-radius:16px;padding:11px 13px;box-shadow:0 5px 18px rgba(60,110,180,.16);text-align:left;z-index:4;transition:.18s}
+.cloud-banner:active{transform:scale(.98)}
+.cloud-banner .cb-icon{width:38px;height:38px;border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:center;font-size:21px;flex-shrink:0}
+.cloud-banner .cb-body{flex:1;min-width:0}
+.cloud-banner .cb-body b{display:block;font-size:16px;font-weight:900;color:#1E4E86}
+.cloud-banner .cb-body span{display:block;font-size:13px;color:#3E6A9E;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.cloud-banner .cb-arrow{font-size:24px;color:#3E82C8;font-weight:800}
+.chat-cloud-tip{display:block;width:calc(100% - 24px);margin:8px 12px 4px;padding:9px 12px;background:linear-gradient(135deg,#E8F4FF,#D6E9FF);border:2px solid #7FB2E8;border-radius:12px;font-size:14px;font-weight:700;color:#1E4E86;text-align:center;line-height:1.4}
+.chat-cloud-tip:active{transform:scale(.98)}
 .home-bubble{align-self:flex-start;margin:9px 0 0 16px;max-width:80%;display:flex;align-items:flex-end;gap:6px;z-index:3}
 .weather-alert{align-self:stretch;margin:9px 16px 0;display:flex;align-items:center;gap:10px;background:linear-gradient(135deg,#FFF3D6 0%,#FFE1BF 100%);border:2px solid #F2AC5C;border-radius:16px;padding:12px 14px;box-shadow:0 5px 18px rgba(160,100,40,.18);z-index:4}
 .weather-alert .wa-icon{font-size:32px;line-height:1;flex:none}
@@ -480,6 +490,8 @@ input[type=range]{accent-color:var(--orange);width:130px}
 .modal-card .btn{width:100%;margin-top:8px}
 .modal-row{display:flex;gap:10px}
 .modal-row .btn{flex:1}
+.bind-link{display:block;width:100%;margin-top:12px;padding:10px;border:none;background:transparent;color:#2E7BC4;font-size:15px;font-weight:800;text-decoration:underline;line-height:1.5}
+textarea.big-input{resize:vertical;min-height:70px;line-height:1.4;font-family:inherit}
 .toast{position:fixed;bottom:40px;left:50%;transform:translateX(-50%) translateY(20px);background:rgba(60,45,30,.92);color:#fff;padding:12px 22px;border-radius:24px;font-size:15px;font-weight:700;opacity:0;pointer-events:none;transition:.25s;z-index:200;white-space:nowrap;max-width:90%;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 

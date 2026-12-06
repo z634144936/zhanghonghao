@@ -1522,13 +1522,13 @@ if(startScreen && document.getElementById(startScreen)) showScreen(startScreen);
 })();
 /* ---------- 家庭账号（云登录 + 跨设备同步） ---------- */
 function updateCloudAccountUI(){
-  const el=$('#cloud-account-val'); if(!el) return;
-  if(window.CloudSync && CloudSync.isLoggedIn()){
-    const u=CloudSync.getUser()||{};
-    el.textContent='家庭码 '+CloudSync.getFamilyCode()+' ›';
-  }else{
-    el.textContent='未登录 ›';
-  }
+  const el=$('#cloud-account-val');
+  const logged=!!(window.CloudSync && CloudSync.isLoggedIn());
+  if(el) el.textContent=logged?('家庭码 '+CloudSync.getFamilyCode()+' ›'):'未登录 ›';
+  // 未登录时显示显眼引导（首页 + 聊天页），让皓皓能联网聊天
+  const banner=$('#cloud-banner'), tip=$('#chat-cloud-tip');
+  if(banner) banner.classList.toggle('hidden',logged);
+  if(tip) tip.classList.toggle('hidden',logged);
 }
 function openCloudLogin(){
   const layer=$('#modal-layer'),card=$('#modal-card');
@@ -1545,9 +1545,11 @@ function openCloudLogin(){
   card.innerHTML=`<div class="modal-icon">📱</div><h3>登录家庭账号</h3>
     <p>用家里孩子的手机号登录，验证码登录一次后长期有效，老人不用再操作。</p>
     <input class="big-input" id="cl-phone" type="tel" inputmode="numeric" placeholder="11位手机号" maxlength="11" style="margin-bottom:12px">
-    <div class="modal-row"><button class="btn btn-ghost" id="cl-cancel">取消</button><button class="btn btn-primary" id="cl-send">获取验证码</button></div>`;
+    <div class="modal-row"><button class="btn btn-ghost" id="cl-cancel">取消</button><button class="btn btn-primary" id="cl-send">获取验证码</button></div>
+    <button class="bind-link" id="cl-bycode">孩子已登录？用家庭码一键连接 ›</button>`;
   layer.classList.remove('hidden');
   $('#cl-cancel').addEventListener('click',closeModal);
+  $('#cl-bycode') && $('#cl-bycode').addEventListener('click',openBindByCode);
   $('#cl-send').addEventListener('click',async()=>{
     const phone=($('#cl-phone').value||'').trim();
     if(!/^1\d{10}$/.test(phone)){ toast('请输入正确的11位手机号'); return; }
@@ -1584,7 +1586,37 @@ function openCloudLogin(){
     }catch(e){ toast('验证码发送失败，请检查网络'); console.warn('[sendCode]',e); }
   });
 }
+/* 家庭码连接：子女端导出码 → 长辈端粘贴导入，老人不用记手机号/验证码 */
+function openBindByCode(){
+  const layer=$('#modal-layer'),card=$('#modal-card');
+  card.innerHTML=`<div class="modal-icon">🔗</div><h3>用家庭码连接</h3>
+    <p>让子女在小程序「我的」页点「复制家庭码」，把发来的码粘贴到这里，皓皓就能联网聊天了。</p>
+    <textarea class="big-input" id="bind-code" rows="3" placeholder="粘贴 NSW1. 开头的家庭码" style="font-size:13px;word-break:break-all;margin-bottom:12px"></textarea>
+    <div class="modal-row"><button class="btn btn-ghost" id="bind-back">返回</button><button class="btn btn-primary" id="bind-ok">连接</button></div>`;
+  layer.classList.remove('hidden');
+  $('#bind-back').addEventListener('click',openCloudLogin);
+  $('#bind-ok').addEventListener('click',async()=>{
+    const code=($('#bind-code').value||'').trim();
+    if(!code){ toast('请先粘贴家庭码'); return; }
+    toast('连接中…');
+    try{
+      const ok=await CloudSync.importBindCode(code);
+      if(!ok) throw new Error('连接失败，请重试');
+      closeModal(); updateCloudAccountUI();
+      const remote=await CloudSync.pull();
+      if(remote){
+        ['memory','reminders','familyChat','activity','sosContact','fontLevel','volume','call','babyName','firstDay','totalChat','totalPhoto','totalGame'].forEach(k=>{
+          if(remote[k]!==undefined) S[k]=remote[k];
+        });
+        save(); renderHome();
+      }
+      toast('连接成功，皓皓变聪明啦');
+    }catch(e){ toast(e&&e.message||'家庭码无效'); console.warn('[bind]',e); }
+  });
+}
 $('#cloud-account') && $('#cloud-account').addEventListener('click',openCloudLogin);
+$('#cloud-banner') && $('#cloud-banner').addEventListener('click',openCloudLogin);
+$('#chat-cloud-tip') && $('#chat-cloud-tip').addEventListener('click',openCloudLogin);
 
 /* 启动云同步：检查登录态，登录后拉取云端数据 */
 (async function bootCloud(){
@@ -1611,5 +1643,5 @@ $('#cloud-account') && $('#cloud-account').addEventListener('click',openCloudLog
 
 console.log('暖孙娃原型已加载', S);
 // 调试出口：便于内测验证（不影响正常功能）
-window.__NSW__={ getS:()=>S, setListening, setSpeaking, setExpression, showIdleVideo, showTalkVideo, showExprVideo, reactToBabyTap, speakWithLips, sendChat, clearPhoto, getPendingPhoto:()=>pendingPhoto, moodToExpr, autoLocate, checkWeatherAlert, showWeatherBar, hideWeatherBar, updateHomeClock, loadHomeWeather, renderHomeWeather, getHomeWeatherCache:()=>homeWeatherCache, applyFontLevel, openSOS, renderDailyRemind, refreshGreeting, localGreeting, sendFamilyMessage, renderFamilyChat, updateFamilyBadge, famDoSend, showScreen, getFamilyChat:()=>S.familyChat, getFamilyUnread:()=>S.familyUnread, videoMode:()=>videoMode, isSpeaking:()=>speakingNow, isViseme:()=>window.VisemeTalk&&window.VisemeTalk.isRunning(), openCloudLogin, updateCloudAccountUI };
+window.__NSW__={ getS:()=>S, setListening, setSpeaking, setExpression, showIdleVideo, showTalkVideo, showExprVideo, reactToBabyTap, speakWithLips, sendChat, clearPhoto, getPendingPhoto:()=>pendingPhoto, moodToExpr, autoLocate, checkWeatherAlert, showWeatherBar, hideWeatherBar, updateHomeClock, loadHomeWeather, renderHomeWeather, getHomeWeatherCache:()=>homeWeatherCache, applyFontLevel, openSOS, renderDailyRemind, refreshGreeting, localGreeting, sendFamilyMessage, renderFamilyChat, updateFamilyBadge, famDoSend, showScreen, getFamilyChat:()=>S.familyChat, getFamilyUnread:()=>S.familyUnread, videoMode:()=>videoMode, isSpeaking:()=>speakingNow, isViseme:()=>window.VisemeTalk&&window.VisemeTalk.isRunning(), openCloudLogin, openBindByCode, updateCloudAccountUI };
 })();
