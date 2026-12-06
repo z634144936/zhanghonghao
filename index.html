@@ -546,6 +546,20 @@
     <div class="home-indicator"></div>
   </div>
 
+  <!-- 首次启动门禁：不登录不能进（不可关闭、不可点背景跳过） -->
+  <div class="login-gate" id="login-gate">
+    <div class="lg-card">
+      <div class="lg-baby"><img src="assets/background/welcome_haohao.png" alt="皓皓"></div>
+      <h2>先登录家庭账号</h2>
+      <p>登录一次，皓皓就能联网陪您聊天、记住全家的事。<br>以后打开不用再登录。</p>
+      <div class="lg-steps">
+        <button class="btn btn-primary btn-huge" id="lg-phone">用手机号登录</button>
+        <button class="btn btn-ghost btn-huge" id="lg-code">孩子已登录？用家庭码连接</button>
+      </div>
+      <div class="lg-hint" id="lg-hint"></div>
+    </div>
+  </div>
+
   <!-- 弹窗层 -->
   <div class="modal-layer hidden" id="modal-layer">
     <div class="modal-card" id="modal-card"></div>

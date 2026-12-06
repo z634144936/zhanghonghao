@@ -1618,6 +1618,98 @@ $('#cloud-account') && $('#cloud-account').addEventListener('click',openCloudLog
 $('#cloud-banner') && $('#cloud-banner').addEventListener('click',openCloudLogin);
 $('#chat-cloud-tip') && $('#chat-cloud-tip').addEventListener('click',openCloudLogin);
 
+/* ---------- 首次启动门禁（不可跳过）---------- */
+function gateHint(msg){ const h=$('#lg-hint'); if(h) h.textContent=msg||''; }
+function gateDone(){
+  $('#login-gate').classList.add('hidden');
+  updateCloudAccountUI();
+  // 拉取云端数据后进入正常流程
+  CloudSync.pull().then(remote=>{
+    if(remote){
+      ['memory','reminders','familyChat','activity','sosContact','fontLevel','volume','call','babyName','firstDay','totalChat','totalPhoto','totalGame','setupDone'].forEach(k=>{
+        if(remote[k]!==undefined) S[k]=remote[k];
+      });
+      save(); renderHome();
+    }
+    if(S.setupDone) showScreen('el-home');
+    else showScreen('el-welcome');
+    toast('登录成功，皓皓准备好啦');
+  }).catch(()=>{ showScreen(S.setupDone?'el-home':'el-welcome'); });
+}
+function gatePhone(){
+  const card=$('.lg-card');
+  card.innerHTML=`<div class="lg-baby"><img src="assets/background/welcome_haohao.png" alt="皓皓"></div>
+    <h2>登录家庭账号</h2><p>输入家里孩子的手机号，验证码登录一次，以后都不用再登录。</p>
+    <input class="big-input" id="g-phone" type="tel" inputmode="numeric" placeholder="11位手机号" maxlength="11" style="margin-bottom:12px">
+    <div class="lg-steps"><button class="btn btn-primary btn-huge" id="g-send">获取验证码</button>
+    <button class="btn btn-ghost btn-huge" id="g-back">返回</button></div>
+    <div class="lg-hint" id="lg-hint"></div>`;
+  $('#g-back').addEventListener('click',gateReset);
+  $('#g-send').addEventListener('click',async()=>{
+    const phone=($('#g-phone').value||'').trim();
+    if(!/^1\d{10}$/.test(phone)){ gateHint('请输入正确的11位手机号'); return; }
+    gateHint('验证码发送中…');
+    try{
+      const ch=await CloudSync.sendCode(phone);
+      window.__gPhone=phone; window.__gCh=ch;
+      gateCode();
+    }catch(e){ gateHint('发送失败：'+(e&&e.message||'检查网络')); }
+  });
+}
+function gateCode(){
+  const card=$('.lg-card');
+  card.innerHTML=`<div class="lg-baby"><img src="assets/background/welcome_haohao.png" alt="皓皓"></div>
+    <h2>输入验证码</h2><p>短信已发到 ${window.__gPhone.slice(0,3)}****${window.__gPhone.slice(-4)}</p>
+    <input class="big-input" id="g-code" type="tel" inputmode="numeric" placeholder="6位验证码" maxlength="6" style="margin-bottom:12px">
+    <div class="lg-steps"><button class="btn btn-primary btn-huge" id="g-login">登录</button>
+    <button class="btn btn-ghost btn-huge" id="g-back">返回</button></div>
+    <div class="lg-hint" id="lg-hint"></div>`;
+  $('#g-back').addEventListener('click',gatePhone);
+  $('#g-login').addEventListener('click',async()=>{
+    const code=($('#g-code').value||'').trim();
+    if(!code){ gateHint('请输入验证码'); return; }
+    gateHint('登录中…');
+    try{
+      const ok=await CloudSync.verifyCode(window.__gPhone,window.__gCh,code);
+      if(!ok) throw new Error('登录未成功，请重试');
+      gateDone();
+    }catch(e){ gateHint('验证码不对或已过期：'+(e&&e.message||'')); }
+  });
+}
+function gateByCode(){
+  const card=$('.lg-card');
+  card.innerHTML=`<div class="lg-baby"><img src="assets/background/welcome_haohao.png" alt="皓皓"></div>
+    <h2>用家庭码连接</h2><p>让子女在小程序「我的」页复制家庭码，发给您粘贴到这里，不用记手机号。</p>
+    <textarea class="big-input" id="g-bind" rows="3" placeholder="粘贴 NSW1. 开头的家庭码" style="font-size:13px;word-break:break-all;margin-bottom:12px"></textarea>
+    <div class="lg-steps"><button class="btn btn-primary btn-huge" id="g-bind-ok">连接</button>
+    <button class="btn btn-ghost btn-huge" id="g-back">返回</button></div>
+    <div class="lg-hint" id="lg-hint"></div>`;
+  $('#g-back').addEventListener('click',gateReset);
+  $('#g-bind-ok').addEventListener('click',async()=>{
+    const code=($('#g-bind').value||'').trim();
+    if(!code){ gateHint('请先粘贴家庭码'); return; }
+    gateHint('连接中…');
+    try{
+      const ok=await CloudSync.importBindCode(code);
+      if(!ok) throw new Error('连接失败');
+      gateDone();
+    }catch(e){ gateHint('家庭码无效：'+(e&&e.message||'')); }
+  });
+}
+function gateReset(){
+  const card=$('.lg-card');
+  card.innerHTML=`<div class="lg-baby"><img src="assets/background/welcome_haohao.png" alt="皓皓"></div>
+    <h2>先登录家庭账号</h2>
+    <p>登录一次，皓皓就能联网陪您聊天、记住全家的事。<br>以后打开不用再登录。</p>
+    <div class="lg-steps"><button class="btn btn-primary btn-huge" id="lg-phone">用手机号登录</button>
+    <button class="btn btn-ghost btn-huge" id="lg-code">孩子已登录？用家庭码连接</button></div>
+    <div class="lg-hint" id="lg-hint"></div>`;
+  $('#lg-phone').addEventListener('click',gatePhone);
+  $('#lg-code').addEventListener('click',gateByCode);
+}
+$('#lg-phone') && $('#lg-phone').addEventListener('click',gatePhone);
+$('#lg-code') && $('#lg-code').addEventListener('click',gateByCode);
+
 /* 启动云同步：检查登录态，登录后拉取云端数据 */
 (async function bootCloud(){
   try{
@@ -1639,9 +1731,16 @@ $('#chat-cloud-tip') && $('#chat-cloud-tip').addEventListener('click',openCloudL
       }
     }
   }catch(e){ console.warn('[bootCloud]',e&&e.message||e); }
+  // 首次启动门禁：没登录就不能进（在登录态检查完成后再决定）
+  try{
+    const logged=!!(window.CloudSync&&CloudSync.isLoggedIn());
+    const gate=$('#login-gate');
+    if(gate) gate.classList.toggle('hidden',logged);
+    updateCloudAccountUI();
+  }catch(e){ console.warn('[gate]',e&&e.message||e); }
 })();
 
 console.log('暖孙娃原型已加载', S);
 // 调试出口：便于内测验证（不影响正常功能）
-window.__NSW__={ getS:()=>S, setListening, setSpeaking, setExpression, showIdleVideo, showTalkVideo, showExprVideo, reactToBabyTap, speakWithLips, sendChat, clearPhoto, getPendingPhoto:()=>pendingPhoto, moodToExpr, autoLocate, checkWeatherAlert, showWeatherBar, hideWeatherBar, updateHomeClock, loadHomeWeather, renderHomeWeather, getHomeWeatherCache:()=>homeWeatherCache, applyFontLevel, openSOS, renderDailyRemind, refreshGreeting, localGreeting, sendFamilyMessage, renderFamilyChat, updateFamilyBadge, famDoSend, showScreen, getFamilyChat:()=>S.familyChat, getFamilyUnread:()=>S.familyUnread, videoMode:()=>videoMode, isSpeaking:()=>speakingNow, isViseme:()=>window.VisemeTalk&&window.VisemeTalk.isRunning(), openCloudLogin, openBindByCode, updateCloudAccountUI };
+window.__NSW__={ getS:()=>S, setListening, setSpeaking, setExpression, showIdleVideo, showTalkVideo, showExprVideo, reactToBabyTap, speakWithLips, sendChat, clearPhoto, getPendingPhoto:()=>pendingPhoto, moodToExpr, autoLocate, checkWeatherAlert, showWeatherBar, hideWeatherBar, updateHomeClock, loadHomeWeather, renderHomeWeather, getHomeWeatherCache:()=>homeWeatherCache, applyFontLevel, openSOS, renderDailyRemind, refreshGreeting, localGreeting, sendFamilyMessage, renderFamilyChat, updateFamilyBadge, famDoSend, showScreen, getFamilyChat:()=>S.familyChat, getFamilyUnread:()=>S.familyUnread, videoMode:()=>videoMode, isSpeaking:()=>speakingNow, isViseme:()=>window.VisemeTalk&&window.VisemeTalk.isRunning(), openCloudLogin, openBindByCode, gateDone, gateReset, updateCloudAccountUI };
 })();

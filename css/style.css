@@ -572,3 +572,14 @@ body.font-1 .viewport{zoom:.94}
   .quick-card{padding:8px 0;font-size:13px}
   .qc-icon{width:38px;height:38px;font-size:20px}
 }
+
+/* ============ 首次启动登录门禁（不可跳过） ============ */
+.login-gate{position:fixed;inset:0;z-index:200;background:linear-gradient(160deg,#FFF6E9 0%,#FFE8CC 100%);display:flex;align-items:center;justify-content:center;padding:20px}
+.login-gate.hidden{display:none!important}
+.lg-card{width:100%;max-width:420px;background:#fff;border-radius:28px;padding:24px 22px 20px;text-align:center;box-shadow:0 18px 50px rgba(140,80,30,.18);max-height:100%;overflow-y:auto}
+.lg-baby{width:112px;height:112px;margin:0 auto 10px;border-radius:50%;overflow:hidden;border:4px solid #FFE1BF;box-shadow:0 6px 18px rgba(140,80,30,.16)}
+.lg-baby img{width:100%;height:100%;object-fit:cover;object-position:top}
+.lg-card h2{font-size:23px;font-weight:900;color:var(--brown);margin:0 0 8px}
+.lg-card p{font-size:15px;color:var(--brown2);line-height:1.7;margin:0 0 18px}
+.lg-steps{display:flex;flex-direction:column;gap:10px}
+.lg-hint{margin-top:12px;font-size:13px;color:#B06A2E;line-height:1.5;min-height:16px}
