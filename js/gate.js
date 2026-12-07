@@ -1,14 +1,17 @@
 /* ============================================================
    暖孙娃 · 启动登录门禁 gate.js
    ------------------------------------------------------------
-   独立于 app.js 最先加载：即使 app.js 任何初始化抛错，登录门禁依然可用。
-   所有按钮用内联 onclick 分发（不依赖 addEventListener），杜绝绑定失效。
-   登录判断以 localStorage 中「真实 token + user」为准，忽略 SDK 空壳会话。
+   v9：
+   - 冷启动强制显示门禁；放行必须同时满足「本次会话已验证」+「有效 session」。
+   - 残留的 localStorage 旧 session 不再能让门禁跳过（修复真机覆盖安装后直接进首页的问题）。
+   - 已登录用户门禁页提供「进入暖孙娃」按钮，一键进入，不用重输验证码。
+   - 所有按钮用内联 onclick 分发（不依赖 addEventListener），杜绝绑定失效。
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v8 · 2026-12-07';
+var BUILD='v9 · 2026-12-07';
 var SESSION_KEY='workbuddy-cloud.session.'+((global.CloudNSW&&global.CloudNSW.PUB&&global.CloudNSW.PUB.publishableKey)||'wbpk_lZjvbISp0dat9BRz364tgY_Yljl7Nd5aSCpTWCGpnQYu5cSktNaYu3f');
+var VERIFIED_KEY='ns_gate_verified_v9';
 
 function $(s){ return document.querySelector(s); }
 function hint(m){ var h=$('#lg-hint'); if(h) h.textContent=m||''; }
@@ -20,6 +23,8 @@ function readRealSession(){
     return (s && s.accessToken && s.user) ? s : null;
   }catch(e){ return null; }
 }
+function readVerified(){ try{ return sessionStorage.getItem(VERIFIED_KEY)==='1'; }catch(e){ return false; } }
+function markVerified(){ try{ sessionStorage.setItem(VERIFIED_KEY,'1'); }catch(e){} }
 function withTimeout(p,ms,label){
   return Promise.race([
     Promise.resolve(p),
@@ -40,15 +45,45 @@ function foot(){ return '<div class="lg-hint" id="lg-hint"></div><div class="lg-
 function setCard(html){ var c=$('.lg-card'); if(c) c.innerHTML=html; }
 
 function renderReset(){
-  setCard(baby()+
-    '<h2>先登录家庭账号</h2>'+
-    '<p>登录一次，皓皓就能联网陪您聊天、记住全家的事。<br>以后打开不用再登录。</p>'+
-    '<div class="lg-steps">'+
-      '<button class="btn btn-primary btn-huge" id="lg-phone" onclick="'+click('lg-phone')+'">用手机号登录</button>'+
-      '<button class="btn btn-ghost btn-huge" id="lg-code" onclick="'+click('lg-code')+'">孩子已登录？用家庭码连接</button>'+
-    '</div>'+foot());
-  reg('lg-phone',renderPhone);
-  reg('lg-code',renderByCode);
+  var s=readRealSession();
+  if(s && s.user){
+    var who=s.user.phone||s.user.email||'家庭账号';
+    setCard(baby()+
+      '<h2>欢迎回来</h2>'+
+      '<p>检测到已登录的家庭账号<br><b>'+who+'</b><br>点下方按钮，继续陪皓皓。</p>'+
+      '<div class="lg-steps">'+
+        '<button class="btn btn-primary btn-huge" id="lg-enter" onclick="'+click('lg-enter')+'">进入暖孙娃</button>'+
+        '<button class="btn btn-ghost btn-huge" id="lg-phone" onclick="'+click('lg-phone')+'">换账号登录</button>'+
+        '<button class="btn btn-ghost btn-huge" id="lg-code" onclick="'+click('lg-code')+'">用家庭码连接</button>'+
+      '</div>'+foot());
+    reg('lg-enter',quickEnter);
+    reg('lg-phone',renderPhone);
+    reg('lg-code',renderByCode);
+  }else{
+    setCard(baby()+
+      '<h2>先登录家庭账号</h2>'+
+      '<p>登录一次，皓皓就能联网陪您聊天、记住全家的事。<br>以后打开不用再登录。</p>'+
+      '<div class="lg-steps">'+
+        '<button class="btn btn-primary btn-huge" id="lg-phone" onclick="'+click('lg-phone')+'">用手机号登录</button>'+
+        '<button class="btn btn-ghost btn-huge" id="lg-code" onclick="'+click('lg-code')+'">孩子已登录？用家庭码连接</button>'+
+      '</div>'+foot());
+    reg('lg-phone',renderPhone);
+    reg('lg-code',renderByCode);
+  }
+}
+function quickEnter(){
+  hint('正在进入…');
+  var p=(global.CloudNSW&&CloudNSW.getSession)?Promise.resolve(CloudNSW.getSession()):Promise.resolve(null);
+  withTimeout(p,12000,'确认账号').then(function(r){
+    var live=(r&&(r.session||r))||null;
+    if(live&&live.user&&live.accessToken) afterLogin();
+    else if(readRealSession()) afterLogin();
+    else { hint('登录已过期，请用家庭码连接或换账号登录'); renderPhone(); }
+  }).catch(function(){
+    // 网络不通也允许进入，离线时本地功能照常使用
+    if(readRealSession()) afterLogin();
+    else hint('网络不通，请检查网络后再试');
+  });
 }
 function renderPhone(){
   setCard(baby()+
@@ -117,6 +152,7 @@ function renderByCode(){
   });
 }
 function afterLogin(){
+  markVerified();
   hideGate();
   try{ if(global.__NSW__ && global.__NSW__.gateDone){ global.__NSW__.gateDone(); return; } }catch(e){}
   try{ if(global.__NSW__ && global.__NSW__.showScreen){ global.__NSW__.showScreen('el-home'); } }catch(e){}
@@ -127,9 +163,11 @@ global.__GATE__={
   show:showGate,
   hide:hideGate,
   hasRealSession:readRealSession,
+  hasVerified:readVerified,
   dispatch:function(id){ var fn=actions[id]; if(fn){ fn(); return true; } return false; },
   init:function(){
-    if(readRealSession()) hideGate();
+    // 冷启动：sessionStorage 为空 -> 必定显示门禁，残留旧 session 无法跳过。
+    if(readVerified() && readRealSession()) hideGate();
     else showGate();
   }
 };
