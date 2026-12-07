@@ -314,6 +314,10 @@ async function rainAlert(geo){
   }catch(e){ return {hasRain:false,error:String(e).slice(0,100)}; }
 }
 
-global.CloudNSW={init,getSession,sendCode,verifyCode,signOut,loadFamily,saveFamily,chat,greeting,nowWeather,rainAlert,guard,parseJSON,PUB,
+/* ---------- 6位短码绑定：子女端存凭证 / 长辈端按码换取（一次性） ---------- */
+async function bindCreate(code,payload){ const c=await init(); const r=await c.database.rpc('ns_bind_create',{p_code:String(code),p_payload:payload}); if(r&&r.error) throw r.error; return true; }
+async function bindRedeem(code){ const c=await init(); const r=await c.database.rpc('ns_bind_redeem',{p_code:String(code)}); if(r&&r.error) throw r.error; return r&&r.data?r.data:null; }
+
+global.CloudNSW={init,getSession,sendCode,verifyCode,signOut,loadFamily,saveFamily,chat,greeting,nowWeather,rainAlert,guard,parseJSON,PUB,bindCreate,bindRedeem,
   tools:{toolClock,toolLunar,fetchWeather,buildToolContext}};
 })(window);

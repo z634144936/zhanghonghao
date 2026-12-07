@@ -19,9 +19,9 @@
     </view>
 
     <view class="card bind-card">
-      <text class="card-title">老人端联网</text>
-      <text class="code-tip">老人在 APK 里点「让皓皓变聪明」→「用家庭码连接」，把下面的码发给他粘贴即可，不用记手机号。</text>
-      <button class="bind-btn" bindtap="makeBindCode">复制家庭码发给老人</button>
+      <text class="card-title">老人端登录码</text>
+      <text class="code-tip">点下面按钮生成6位登录码，念给老人。老人在 APK 登录页选「用家庭码连接」，输入这6位数字即可，不用短信、不用粘贴长码。7天内有效、只能用一次。</text>
+      <button class="bind-btn" bindtap="makeBindCode">生成6位登录码</button>
       <text wx:if="{{bindCode}}" class="bind-code">{{bindCode}}</text>
     </view>
 

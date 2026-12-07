@@ -22,19 +22,26 @@ Page({
         this.setData({ authState: 'signed-in', user, familyCode: this.makeFamilyCode(session.user && session.user.id), bindCode: '' })
     },
 
-    /* 生成家庭码：把登录态编码成一段可复制的码，老人端粘贴即可继承登录（无需输手机号） */
+    /* 生成6位登录码：把登录凭证存到云端，老人端输这6位数字即可继承登录（无需短信/无需粘贴长码） */
     async makeBindCode() {
         const session = await getApp().currentSession()
         if (!session || !session.accessToken || !session.refreshToken) {
             wx.showToast({ title: '登录态已过期，请重新登录', icon: 'none' }); return
         }
+        wx.showLoading({ title: '生成中…' })
         try {
-            const raw = JSON.stringify({ a: session.accessToken, r: session.refreshToken, e: session.expiresAt, u: session.user })
-            const code = 'NSW1.' + this._b64(raw)
+            // 6位随机数字码
+            const code = String(Math.floor(Math.random() * 1000000)).padStart(6, '0')
+            const payload = { a: session.accessToken, r: session.refreshToken, e: session.expiresAt, u: session.user }
+            // 存到云端（服务端函数校验登录态，7天有效，一次性消费）
+            const r = await cloud.database.rpc('ns_bind_create', { p_code: code, p_payload: payload })
+            wx.hideLoading()
+            if (r && r.error) throw r.error
             this.setData({ bindCode: code })
-            wx.setClipboardData({ data: code, success: () => wx.showToast({ title: '已复制，发给老人粘贴', icon: 'success' }) })
+            wx.setClipboardData({ data: code, success: () => wx.showToast({ title: '已复制，念给老人输入', icon: 'success' }) })
         } catch (e) {
-            wx.showToast({ title: '生成失败，请重试', icon: 'none' })
+            wx.hideLoading()
+            wx.showToast({ title: '生成失败：' + ((e && e.message) || '请重试'), icon: 'none' })
         }
     },
     /* 小程序无 btoa，手写 UTF-8 安全的 base64url */
