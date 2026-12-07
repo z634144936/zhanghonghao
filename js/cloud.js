@@ -314,9 +314,51 @@ async function rainAlert(geo){
   }catch(e){ return {hasRain:false,error:String(e).slice(0,100)}; }
 }
 
-/* ---------- 6位短码绑定：子女端存凭证 / 长辈端按码换取（一次性） ---------- */
-async function bindCreate(code,payload){ const c=await init(); const r=await c.database.rpc('ns_bind_create',{p_code:String(code),p_payload:payload}); if(r&&r.error) throw r.error; return true; }
-async function bindRedeem(code){ const c=await init(); const r=await c.database.rpc('ns_bind_redeem',{p_code:String(code)}); if(r&&r.error) throw r.error; return r&&r.data?r.data:null; }
+/* ---------- 6位短码绑定：纯HTTP直连云端，不依赖SDK（真机老WebView兼容） ----------
+   实测：POST {endpoint}/.cloud/database/rest/rpc/<fn>
+        header x-wb-webapp-access-key=<publishableKey>，匿名即可调用。
+   用 XMLHttpRequest（最保守），避开 fetch/Promise 及 SDK 的新语法兼容问题。 */
+function _rpcRaw(fn,params){
+  return new Promise(function(resolve,reject){
+    var url=PUB.endpoint+'/.cloud/database/rest/rpc/'+fn;
+    var body;
+    try{ body=JSON.stringify(params||{}); }catch(e){ reject(e); return; }
+    var xhr;
+    try{ xhr=new XMLHttpRequest(); }catch(e){ reject(e); return; }
+    try{
+      xhr.open('POST',url,true);
+      xhr.setRequestHeader('x-wb-webapp-access-key',PUB.publishableKey);
+      xhr.setRequestHeader('Content-Type','application/json');
+      xhr.timeout=20000;
+      xhr.onreadystatechange=function(){
+        if(xhr.readyState!==4) return;
+        var status=xhr.status;
+        if(status>=200&&status<300){
+          var data=null;
+          try{ data=xhr.responseText?JSON.parse(xhr.responseText):null; }catch(e){ data=null; }
+          resolve(data);
+        }else{
+          var msg='HTTP '+status;
+          try{ var j=JSON.parse(xhr.responseText); if(j&&j.message) msg=j.message; else if(j&&j.hint) msg=j.hint; }catch(e){}
+          reject(new Error(msg));
+        }
+      };
+      xhr.onerror=function(){ reject(new Error('网络请求失败，请检查网络')); };
+      xhr.ontimeout=function(){ reject(new Error('请求超时，请检查网络')); };
+      xhr.send(body);
+    }catch(e){ reject(e); }
+  });
+}
+async function bindCreate(code,payload){
+  var r=await _rpcRaw('ns_bind_create',{p_code:String(code),p_payload:payload||{}});
+  if(r&&r.error) throw (r.error instanceof Error?r.error:new Error(r.error.message||'存储失败'));
+  return true;
+}
+async function bindRedeem(code){
+  var r=await _rpcRaw('ns_bind_redeem',{p_code:String(code)});
+  if(r&&r.error) throw (r.error instanceof Error?r.error:new Error(r.error.message||'换取失败'));
+  return r||null;
+}
 
 global.CloudNSW={init,getSession,sendCode,verifyCode,signOut,loadFamily,saveFamily,chat,greeting,nowWeather,rainAlert,guard,parseJSON,PUB,bindCreate,bindRedeem,
   tools:{toolClock,toolLunar,fetchWeather,buildToolContext}};
