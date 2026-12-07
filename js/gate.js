@@ -9,9 +9,9 @@
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v9 · 2026-12-07';
+var BUILD='v10 · 2026-12-07';
 var SESSION_KEY='workbuddy-cloud.session.'+((global.CloudNSW&&global.CloudNSW.PUB&&global.CloudNSW.PUB.publishableKey)||'wbpk_lZjvbISp0dat9BRz364tgY_Yljl7Nd5aSCpTWCGpnQYu5cSktNaYu3f');
-var VERIFIED_KEY='ns_gate_verified_v9';
+var VERIFIED_KEY='ns_gate_verified_v10';
 
 function $(s){ return document.querySelector(s); }
 function hint(m){ var h=$('#lg-hint'); if(h) h.textContent=m||''; }
@@ -166,9 +166,9 @@ global.__GATE__={
   hasVerified:readVerified,
   dispatch:function(id){ var fn=actions[id]; if(fn){ fn(); return true; } return false; },
   init:function(){
-    // 冷启动：sessionStorage 为空 -> 必定显示门禁，残留旧 session 无法跳过。
-    if(readVerified() && readRealSession()) hideGate();
-    else showGate();
+    // v10：每次冷启动无条件显示门禁，绝不允许残留 session / 标记自动跳过。
+    // 已登录用户由门禁页「进入暖孙娃」按钮主动点击进入（形成一次确认动作）。
+    showGate();
   }
 };
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',global.__GATE__.init);
