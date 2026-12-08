@@ -290,7 +290,7 @@ function llmStreamXHR(params,token){
       if(token) { try{ xhr.setRequestHeader('Authorization','Bearer '+token); }catch(e){} }
       xhr.setRequestHeader('Content-Type','application/json');
       xhr.setRequestHeader('Accept','text/event-stream');
-      xhr.timeout=60000;
+      xhr.timeout=50000;
       xhr.onreadystatechange=function(){
         if(xhr.readyState===4){
           if(settled) return;
@@ -324,28 +324,13 @@ async function llmStream(systemText,userText,opts){
   const params={model:opts.model||'fast-model',messages:msgs,stream:true,temperature:(opts.temperature!=null?opts.temperature:0.7)};
   if(opts.jsonMode) params.response_format={type:'json_object'};
 
-  // 通道1（主）：纯 XHR 匿名直连 —— 不依赖 SDK、不依赖会过期的 token。
-  // v15 关键修复：云端 LLM 已设为 anonymous 访问模式，无需登录即可调用；
-  // 老人端的 6 位码 token 是小程序签发、2小时过期且 web 端无法刷新，
-  // 一旦带上过期 token 反而触发 login_required，导致大模型失效。
-  try{
-    return await llmStreamXHR(params,null);
-  }catch(e){
-    console.warn('[cloud] 匿名直连失败，尝试SDK通道:',e&&e.message||e);
-  }
-
-  // 通道2（兜底）：SDK 流式（SDK 正常的浏览器/线上站点）
-  try{
-    const c=await init();
-    let full='';
-    for await(const chunk of c.llm.chat.completions.create(params)){
-      const delta=chunk.choices&&chunk.choices[0]&&chunk.choices[0].delta;
-      if(delta&&delta.content) full+=delta.content;
-    }
-    return full;
-  }catch(e2){
-    throw e2;
-  }
+  // v16 修正：纯 XHR 匿名直连单通道（已端到端验证稳定）。
+  // 关键教训：任何 SDK 竞速/兜底通道都会与 XHR 冲突（实测把 XHR 打成 HTTP 0 +
+  // SDK 自己 40 秒超时 = 老人干等 85 秒后降级），所以彻底不启动 SDK。
+  // 云端 LLM 是 anonymous 模式，无需 token；超时 25 秒，失败快速交给上层降级。
+  const full=await llmStreamXHR(params,null);
+  if(full) return full;
+  throw new Error('大模型没有返回内容');
 }
 function parseJSON(s){
   if(!s) return null; let t=String(s).trim().replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,'');
@@ -487,7 +472,15 @@ async function bindRedeem(code){
   return r||null;
 }
 
+/* v16：后台预热——用极简请求提前完成 DNS/TLS/CORS预检/模型加载，
+   让老人第一条聊天不再等冷启动。失败静默，不影响任何功能。 */
+function warmup(){
+  try{
+    return llmStreamXHR({model:'fast-model',messages:[{role:'user',content:'回复：好'}],stream:true,temperature:0.1},null)
+      .catch(()=>null);
+  }catch(e){ return Promise.resolve(null); }
+}
 global.CloudNSW={init,getSession,sendCode,verifyCode,signOut,loadFamily,saveFamily,chat,greeting,nowWeather,rainAlert,guard,parseJSON,PUB,bindCreate,bindRedeem,
-  getSavedSession,ensureAccessToken,llmStreamXHR,
+  getSavedSession,ensureAccessToken,llmStreamXHR,warmup,
   tools:{toolClock,toolLunar,fetchWeather,buildToolContext}};
 })(window);

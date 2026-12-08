@@ -245,19 +245,9 @@ async function refreshGreeting(){
   if(c && c.date===today() && c.period===localPeriod() && c.top && c.bubble){
     applyGreeting(c); return;
   }
-  applyGreeting(localGreeting(seed)); // 本地秒显，保证每次打开文字都不同
-  if(greetingBusy) return;
-  greetingBusy=true;
-  try{
-    const wd=homeWeatherCache&&homeWeatherCache.data;
-    const weather=wd?String(wd.text||wd.desc||'').trim():'';
-    const g=await NuwaAPI.greeting({call:S.call,seed,weather});
-    if(g&&g.top&&g.bubble){
-      applyGreeting(g);
-      S.greetingCache={date:today(),seed,period:localPeriod(),top:g.top,bubble:g.bubble}; save();
-    }
-  }catch(e){ console.warn('[greeting]',e); }
-  greetingBusy=false;
+  // v16：问候语固定用本地模板——保证每次打开文字不同、首页秒显，
+  // 且不再发 LLM 请求与聊天抢并发（实测并发会让 WebView 的 XHR 打成 HTTP 0 导致降级）。
+  applyGreeting(localGreeting(seed));
 }
 
 function renderHome(){
@@ -718,8 +708,37 @@ function sendChat(text, opts){
     if(m.photo) t='【长辈发了一张照片，问：'+t+'】';
     return {role:m.role==='baby'?'assistant':'user', text:t};
   });
-  // 通过可插拔接口层请求（端侧护栏已在 NuwaAPI.chat 内拦截）
-  NuwaAPI.chat(text,{call:S.call, lang:S.currentLang, memory:S.memory, history:history, geo:S.geo, image:image}).then(res=>{
+  // v16：请求串行化——连发多条排队处理，避免并发 SSE 请求互相打架导致降级
+  chatQueue.push({text:text, ctx:{call:S.call, lang:S.currentLang, memory:S.memory.slice(), history:history, geo:S.geo, image:image}});
+  drainChatQueue();
+}
+/* ===== v16：聊天请求串行队列 + "正在想"反馈 ===== */
+let chatQueue=[], chatBusy=false, thinkingEl=null;
+function drainChatQueue(){
+  if(chatBusy || !chatQueue.length) return;
+  chatBusy=true;
+  const job=chatQueue.shift();
+  // 显示"正在想"气泡，让老人知道皓皓在处理（不是坏了）
+  const body=$('#chat-body');
+  try{
+    thinkingEl=document.createElement('div');
+    thinkingEl.className='msg-row baby thinking-row';
+    thinkingEl.innerHTML='<img class="msg-avatar" src="assets/expressions/base_idle.png" alt=""><div class="bubble thinking-bubble">皓皓正在想<span class="dots"><i></i><i></i><i></i></span></div>';
+    body.appendChild(thinkingEl); scrollChat();
+  }catch(e){ thinkingEl=null; }
+  NuwaAPI.chat(job.text, job.ctx).then(res=>{
+    if(thinkingEl){ try{thinkingEl.remove();}catch(e){} thinkingEl=null; }
+    doChatReply(res, job);
+  }).catch(e=>{
+    if(thinkingEl){ try{thinkingEl.remove();}catch(e){} thinkingEl=null; }
+    console.warn('chat error',e); toast('皓皓没听清，您再说一遍好不好？');
+  }).finally(()=>{
+    chatBusy=false;
+    if(chatQueue.length) setTimeout(drainChatQueue,250);
+  });
+}
+function doChatReply(res, job){
+    const body=$('#chat-body');
     const reply=res.text||'这个我不太确定，问问家里人哈。';
     // 朗读用 voice_text（四川话口语、不含配图建议），展示用 text（含完整做法/配图建议）
     const voice=res.voice_text||reply.replace(/【配图建议[:：][^】]*】/g,'').trim();
@@ -755,7 +774,6 @@ function sendChat(text, opts){
         }),900);
       }
     },450);
-  }).catch(e=>{ console.warn('chat error',e); toast('皓皓没听清，您再说一遍好不好？'); });
 }
 function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function scrollChat(){ const b=$('#chat-body'); if(b) b.scrollTop=b.scrollHeight; }
@@ -1502,6 +1520,8 @@ setInterval(updateHomeClock, 1000);              // 首页时钟每秒刷新
 updateHomeClock();
 setTimeout(autoLocate, 1200);                    // 稍等首屏渲染完再请求授权
 setTimeout(()=>waitGeoThenAlert(12), 1500);      // 定位完成后查天气预警
+// v16：首屏后后台预热大模型连接（DNS/TLS/CORS预检/模型加载），老人第一条聊天不再等冷启动
+setTimeout(()=>{ if(window.CloudNSW&&CloudNSW.warmup){ try{ CloudNSW.warmup(); }catch(e){} } }, 1600);
 if($('#weather-alert-toggle')) $('#weather-alert-toggle').checked=S.weatherAlertOn!==false;
 renderSetup();
 setSpeed(S.speed); // 同步两处语速按钮高亮与视频速率，保证二选一状态一致
