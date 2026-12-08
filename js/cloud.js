@@ -285,7 +285,9 @@ function llmStreamXHR(params,token){
     try{
       xhr.open('POST',PUB.endpoint+'/.cloud/llm/chat/completions',true);
       xhr.setRequestHeader('x-wb-webapp-access-key',PUB.publishableKey);
-      xhr.setRequestHeader('Authorization','Bearer '+token);
+      // v15：云端 LLM 已改为 anonymous 访问模式，匿名即可调用。
+      // 绝不发过期的 Authorization——带了过期 token 反而会被判 login_required。
+      if(token) { try{ xhr.setRequestHeader('Authorization','Bearer '+token); }catch(e){} }
       xhr.setRequestHeader('Content-Type','application/json');
       xhr.setRequestHeader('Accept','text/event-stream');
       xhr.timeout=60000;
@@ -322,24 +324,28 @@ async function llmStream(systemText,userText,opts){
   const params={model:opts.model||'fast-model',messages:msgs,stream:true,temperature:(opts.temperature!=null?opts.temperature:0.7)};
   if(opts.jsonMode) params.response_format={type:'json_object'};
 
-  // 通道1（主）：纯 XHR 直连，不依赖 SDK —— 真机最稳
+  // 通道1（主）：纯 XHR 匿名直连 —— 不依赖 SDK、不依赖会过期的 token。
+  // v15 关键修复：云端 LLM 已设为 anonymous 访问模式，无需登录即可调用；
+  // 老人端的 6 位码 token 是小程序签发、2小时过期且 web 端无法刷新，
+  // 一旦带上过期 token 反而触发 login_required，导致大模型失效。
   try{
-    const token=await ensureAccessToken();
-    return await llmStreamXHR(params,token);
+    return await llmStreamXHR(params,null);
   }catch(e){
-    // token 类错误直接抛，让上层提示重新登录，不要静默降级本地
-    if(e&&e.code==='login_required') throw e;
-    console.warn('[cloud] XHR直连失败，尝试SDK通道:',e&&e.message||e);
+    console.warn('[cloud] 匿名直连失败，尝试SDK通道:',e&&e.message||e);
   }
 
-  // 通道2（兜底）：SDK 流式（老线上站点 / SDK 正常的浏览器）
-  const c=await init();
-  let full='';
-  for await(const chunk of c.llm.chat.completions.create(params)){
-    const delta=chunk.choices&&chunk.choices[0]&&chunk.choices[0].delta;
-    if(delta&&delta.content) full+=delta.content;
+  // 通道2（兜底）：SDK 流式（SDK 正常的浏览器/线上站点）
+  try{
+    const c=await init();
+    let full='';
+    for await(const chunk of c.llm.chat.completions.create(params)){
+      const delta=chunk.choices&&chunk.choices[0]&&chunk.choices[0].delta;
+      if(delta&&delta.content) full+=delta.content;
+    }
+    return full;
+  }catch(e2){
+    throw e2;
   }
-  return full;
 }
 function parseJSON(s){
   if(!s) return null; let t=String(s).trim().replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,'');
