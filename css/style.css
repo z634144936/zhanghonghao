@@ -584,6 +584,67 @@ body.font-1 .viewport{zoom:.94}
 .lg-steps{display:flex;flex-direction:column;gap:10px}
 .lg-hint{margin-top:12px;font-size:13px;color:#B06A2E;line-height:1.5;min-height:16px}
 
+/* ============ v14 APK 原生全屏铺满（不依赖屏宽，覆盖所有机型） ============
+   目标：长屏/刘海屏/挖孔屏/折叠屏/横屏/平板，每个界面都铺满整块可视区。
+   由 <body> 头部内联脚本注入 .native-full（Capacitor 原生 / 非 http 协议）。 */
+html,body.native-full{height:100%;width:100%;margin:0;padding:0;overflow:hidden}
+body.native-full{
+  display:block;background:var(--cream);
+  height:100vh;height:100dvh;
+}
+body.native-full .stage{width:100%;max-width:100%;height:100vh;height:100dvh;margin:0}
+body.native-full .stage-head{display:none!important}
+body.native-full .phone{
+  width:100vw!important;width:var(--app-w,100vw)!important;
+  height:100vh!important;height:100dvh!important;
+  max-width:100%!important;margin:0!important;border-radius:0!important;
+  box-shadow:none!important;border:none!important;overflow:hidden;
+  padding-top:env(safe-area-inset-top);
+  padding-bottom:env(safe-area-inset-bottom);
+}
+body.native-full .statusbar,
+body.native-full .home-indicator{display:none!important}
+body.native-full .viewport{
+  width:100%!important;flex:1 1 auto;min-height:0;
+  height:100%;padding:0;
+}
+body.native-full .screen{
+  inset:0!important;width:100%!important;height:100%!important;
+  padding-bottom:0;overflow-x:hidden;
+}
+/* 首页：内容区吃掉除固定底栏外的全部高度 */
+body.native-full #el-home{display:flex;flex-direction:column;overflow:hidden}
+body.native-full #el-home .home-top{
+  flex:1 1 auto;min-height:0;
+  padding-bottom:calc(96px + env(safe-area-inset-bottom));
+}
+/* 聊天/家人页：输入区贴底，消息区铺满 */
+body.native-full #el-chat,
+body.native-full #el-family,
+body.native-full #fam-msg{height:100%;display:flex;flex-direction:column;overflow:hidden}
+body.native-full .chat-body{flex:1 1 auto;min-height:0}
+body.native-full .chat-controls,
+body.native-full .family-compose{
+  flex-shrink:0;
+  padding-bottom:calc(10px + env(safe-area-inset-bottom));
+}
+/* 底部四宫格：固定贴可视区底，安全区留白 */
+body.native-full .home-bottom{
+  position:fixed!important;left:0;right:0;bottom:0;z-index:40;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  padding:10px 8px calc(10px + env(safe-area-inset-bottom));
+  gap:6px;
+}
+body.native-full .quick-card{padding:9px 0;font-size:14px}
+body.native-full .qc-icon{width:40px;height:40px;font-size:21px}
+/* 顶栏贴顶（含刘海安全区由 .phone padding-top 承担） */
+body.native-full .topbar{position:sticky;top:0}
+/* 游戏/回忆墙/设置等滚动页：铺满且可滚 */
+body.native-full .screen:not(#el-home){overflow-y:auto;-webkit-overflow-scrolling:touch}
+/* 老 WebView 的 dvh 兜底：用 JS 写入 --app-h 时优先用它 */
+body.native-full .phone{height:var(--app-h,100dvh)!important}
+body.native-full .stage{height:var(--app-h,100dvh)!important}
+
 /* 版本水印：真机一眼确认装的是哪个包，避免旧包缓存误判 */
 .lg-build{margin-top:16px;font-size:17px;color:#D2691E;letter-spacing:.5px;font-weight:900;background:#FFF3E0;display:inline-block;padding:5px 14px;border-radius:10px;border:2px solid #F5C896}
 .ver-watermark{position:fixed;right:8px;bottom:calc(4px + env(safe-area-inset-bottom));z-index:60;font-size:13px;color:#D2691E;font-weight:900;pointer-events:none;background:#FFF3E0;border:1px solid #F5C896;padding:3px 9px;border-radius:10px}

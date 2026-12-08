@@ -205,14 +205,135 @@ async function saveFamily(code,data){
   return rows&&rows[0];
 }
 
-/* ---------- 免密钥大模型：收集流式响应为完整文本 ---------- */
+/* ---------- 免密钥大模型：收集流式响应为完整文本 ----------
+   v14：真机 WebView 上 WorkBuddyCloud SDK 可能加载失败（WorkBuddyCloud=undefined），
+   原实现依赖 c.llm.chat.completions.create() 会直接抛错→被 api.js 吞掉降级本地规则，
+   表现为「大模型没生效」。改为纯 XHR 直连 REST 端点（与 6 位码同款方案，最保守），
+   手动带 localStorage 里的 accessToken；SDK 通道仅作兜底。 */
+const SESSION_KEY='workbuddy-cloud.session.'+PUB.publishableKey;
+
+/* 读门禁写入的真实会话（accessToken / refreshToken / expiresAt / user） */
+function getSavedSession(){
+  try{
+    const raw=localStorage.getItem(SESSION_KEY); if(!raw) return null;
+    const s=JSON.parse(raw);
+    return (s&&s.accessToken&&s.user)?s:null;
+  }catch(e){ return null; }
+}
+function saveSession(s){ try{ localStorage.setItem(SESSION_KEY,JSON.stringify(s)); }catch(e){} }
+
+/* accessToken 过期前自动用 refreshToken 换新（2小时有效，老人可能连续用一整天） */
+async function ensureAccessToken(){
+  let s=getSavedSession(); if(!s) throw {code:'login_required',message:'请先登录'};
+  const now=Date.now();
+  if(s.expiresAt && now < s.expiresAt-60000) return s.accessToken; // 还有 1 分钟以上，直接用
+  if(!s.refreshToken) throw {code:'login_required',message:'登录已过期，请重新用6位码登录'};
+  // refresh：POST /.cloud/auth/v1/token  grant_type=refresh_token
+  const r=await new Promise((resolve,reject)=>{
+    let xhr; try{ xhr=new XMLHttpRequest(); }catch(e){ reject(e); return; }
+    try{
+      xhr.open('POST',PUB.endpoint+'/.cloud/auth/v1/token',true);
+      xhr.setRequestHeader('x-wb-webapp-access-key',PUB.publishableKey);
+      xhr.setRequestHeader('Content-Type','application/json');
+      xhr.timeout=15000;
+      xhr.onreadystatechange=function(){
+        if(xhr.readyState!==4) return;
+        if(xhr.status>=200&&xhr.status<300){
+          let d=null; try{ d=xhr.responseText?JSON.parse(xhr.responseText):null; }catch(e){}
+          resolve(d&&(d.data||d));
+        }else reject(new Error('HTTP '+xhr.status));
+      };
+      xhr.onerror=function(){ reject(new Error('刷新网络失败')); };
+      xhr.ontimeout=function(){ reject(new Error('刷新超时')); };
+      xhr.send(JSON.stringify({grant_type:'refresh_token',refresh_token:s.refreshToken}));
+    }catch(e){ reject(e); }
+  });
+  const tok=r&&(r.access_token||r.accessToken);
+  if(!tok) throw {code:'login_required',message:'登录已过期，请重新用6位码登录'};
+  s.accessToken=tok;
+  s.refreshToken=r.refresh_token||r.refreshToken||s.refreshToken;
+  s.expiresAt=Date.now()+((r.expires_in||7200)*1000);
+  saveSession(s);
+  return tok;
+}
+
+/* 纯 XHR 直连 LLM：POST /.cloud/llm/chat/completions，SSE 流式，收集 delta.content */
+function llmStreamXHR(params,token){
+  return new Promise((resolve,reject)=>{
+    let xhr; try{ xhr=new XMLHttpRequest(); }catch(e){ reject(e); return; }
+    let settled=false;
+    // 每次从完整响应文本重解析（不依赖 responseText 是否追加式增长，兼容各厂 WebView）。
+    // 单轮回复文本量很小，重复解析成本可忽略。
+    const parseAll=(raw)=>{
+      let full='',gotError=null;
+      const text=String(raw||'');
+      // 逐行扫描（用原始文本的行数组；尾部不足一行的帧在 readyState4 时已完整）
+      const lines=text.split('\n');
+      for(let i=0;i<lines.length;i++){
+        const line=lines[i].replace(/\r$/,'');
+        if(!line||line.charAt(0)===':') continue;
+        if(line.indexOf('data:')!==0) continue;
+        const data=line.slice(5).trim();
+        if(data==='[DONE]'||!data) continue;
+        let j=null; try{ j=JSON.parse(data); }catch(e){ continue; }
+        if(j&&j.error){ gotError=j.error; break; }
+        const delta=j&&j.choices&&j.choices[0]&&j.choices[0].delta;
+        if(delta&&delta.content) full+=delta.content;
+      }
+      return {full,fullLen:full.length,gotError};
+    };
+    try{
+      xhr.open('POST',PUB.endpoint+'/.cloud/llm/chat/completions',true);
+      xhr.setRequestHeader('x-wb-webapp-access-key',PUB.publishableKey);
+      xhr.setRequestHeader('Authorization','Bearer '+token);
+      xhr.setRequestHeader('Content-Type','application/json');
+      xhr.setRequestHeader('Accept','text/event-stream');
+      xhr.timeout=60000;
+      xhr.onreadystatechange=function(){
+        if(xhr.readyState===4){
+          if(settled) return;
+          const status=xhr.status;
+          const r=parseAll(xhr.responseText);
+          if(r.gotError){ settled=true; reject(new Error(r.gotError.message||r.gotError.code||'大模型调用失败')); return; }
+          if(status>=200&&status<300){
+            if(r.full){ settled=true; resolve(r.full); return; }
+            let em='大模型没有返回内容';
+            try{ const j=JSON.parse(xhr.responseText); em=(j.error&&(j.error.message||j.error.code))||j.message||em; }catch(e){}
+            settled=true; reject(new Error(em));
+          }else{
+            let em='HTTP '+status;
+            try{ const j=JSON.parse(xhr.responseText); em=(j.error&&(j.error.message||j.error.code))||j.message||em; }catch(e){}
+            settled=true; reject(new Error(em));
+          }
+        }
+      };
+      xhr.onerror=function(){ if(!settled){ settled=true; reject(new Error('大模型网络请求失败，请检查网络')); } };
+      xhr.ontimeout=function(){ if(!settled){ settled=true; reject(new Error('大模型请求超时')); } };
+      xhr.send(JSON.stringify(params));
+    }catch(e){ reject(e); }
+  });
+}
+
 async function llmStream(systemText,userText,opts){
-  const c=await init(); opts=opts||{};
+  opts=opts||{};
   const msgs=[{role:'system',content:systemText}];
   if(Array.isArray(opts.messages)) msgs.push(...opts.messages);
   else if(userText!==undefined&&userText!==null&&userText!=='') msgs.push(typeof userText==='string'?{role:'user',content:userText}:userText);
-  const params={model:opts.model||'fast-model',messages:msgs,stream:true,temperature:opts.temperature??0.7};
+  const params={model:opts.model||'fast-model',messages:msgs,stream:true,temperature:(opts.temperature!=null?opts.temperature:0.7)};
   if(opts.jsonMode) params.response_format={type:'json_object'};
+
+  // 通道1（主）：纯 XHR 直连，不依赖 SDK —— 真机最稳
+  try{
+    const token=await ensureAccessToken();
+    return await llmStreamXHR(params,token);
+  }catch(e){
+    // token 类错误直接抛，让上层提示重新登录，不要静默降级本地
+    if(e&&e.code==='login_required') throw e;
+    console.warn('[cloud] XHR直连失败，尝试SDK通道:',e&&e.message||e);
+  }
+
+  // 通道2（兜底）：SDK 流式（老线上站点 / SDK 正常的浏览器）
+  const c=await init();
   let full='';
   for await(const chunk of c.llm.chat.completions.create(params)){
     const delta=chunk.choices&&chunk.choices[0]&&chunk.choices[0].delta;
@@ -361,5 +482,6 @@ async function bindRedeem(code){
 }
 
 global.CloudNSW={init,getSession,sendCode,verifyCode,signOut,loadFamily,saveFamily,chat,greeting,nowWeather,rainAlert,guard,parseJSON,PUB,bindCreate,bindRedeem,
+  getSavedSession,ensureAccessToken,llmStreamXHR,
   tools:{toolClock,toolLunar,fetchWeather,buildToolContext}};
 })(window);

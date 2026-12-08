@@ -98,8 +98,31 @@ function checkSilence(state,hours){
   return ms>hours*3600*1000;
 }
 
+/* ---------- 全屏铺满：给老 WebView 兜底真实视口尺寸 ---------- */
+function fitScreen(){
+  try{
+    // 真机高度以 window.innerHeight / visualViewport 为准，兼容不认识 100dvh 的老 WebView
+    const vv=window.visualViewport;
+    const h=Math.round((vv&&vv.height)||window.innerHeight||document.documentElement.clientHeight);
+    const w=Math.round((vv&&vv.width)||window.innerWidth||document.documentElement.clientWidth);
+    const root=document.documentElement;
+    root.style.setProperty('--app-h',h+'px');
+    root.style.setProperty('--app-w',w+'px');
+  }catch(e){}
+}
+function initFitScreen(){
+  fitScreen();
+  window.addEventListener('resize',fitScreen,false);
+  window.addEventListener('orientationchange',function(){ setTimeout(fitScreen,120); setTimeout(fitScreen,500); },false);
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize',fitScreen,false);
+    window.visualViewport.addEventListener('scroll',fitScreen,false);
+  }
+}
+
 /* ---------- 初始化 ---------- */
 async function init(){
+  initFitScreen();
   await initBack();
   if(inCapacitor()){
     await requestNotifyPermission();

@@ -35,6 +35,17 @@ html body.gate-passed #login-gate{display:none!important}
 
 </head>
 <body>
+<script>
+/* v14: APK 原生环境强制全屏铺满——first-paint 前打标记，杜绝模拟手机框闪现。
+   判定：Capacitor 原生 或 非 http(s) 协议(file:// / capacitor://)。H5 站点不受影响。 */
+(function(){
+  try{
+    var isNative=(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform())
+      || !/^https?:$/.test(location.protocol);
+    if(isNative) document.body.classList.add('native-full');
+  }catch(e){}
+})();
+</script>
 
 <div class="stage">
   <div class="stage-head">
@@ -583,7 +594,7 @@ html body.gate-passed #login-gate{display:none!important}
         <button class="btn btn-ghost btn-huge" id="lg-code" onclick="window.__GATE__&&window.__GATE__.dispatch('lg-code')">孩子已登录？用家庭码连接</button>
       </div>
       <div class="lg-hint" id="lg-hint"></div>
-      <div class="lg-build" id="lg-build">版本 v13 · 2026-12-07</div>
+      <div class="lg-build" id="lg-build">版本 v14 · 2026-12-08</div>
     </div>
   </div>
 
@@ -592,7 +603,7 @@ html body.gate-passed #login-gate{display:none!important}
     <div class="modal-card" id="modal-card"></div>
   </div>
   <div class="toast" id="toast"></div>
-  <div class="ver-watermark">v13 · 12-07</div>
+  <div class="ver-watermark">v14 · 12-08</div>
 </div>
 
 <!-- v11 门禁：HTML 内联，零外部依赖 -->
@@ -608,7 +619,7 @@ html body.gate-passed #login-gate{display:none!important}
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v13 · 2026-12-07';
+var BUILD='v14 · 2026-12-08';
 var SESSION_KEY='workbuddy-cloud.session.'+((global.CloudNSW&&global.CloudNSW.PUB&&global.CloudNSW.PUB.publishableKey)||'wbpk_lZjvbISp0dat9BRz364tgY_Yljl7Nd5aSCpTWCGpnQYu5cSktNaYu3f');
 var VERIFIED_KEY='ns_gate_verified_v11';
 
