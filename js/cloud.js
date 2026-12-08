@@ -15,6 +15,12 @@ const PUB = {
   oauthRelayBaseUrl: 'https://www.workbuddy.cn/v2/as/genie-baas/oauth'
 };
 
+/* v17：默认走「快速」通道里的 deepseek-v4.1-flash（实测 3~8 秒、零思考、稳定 JSON）。
+   之前的 fast-model 实测会路由到高推理模型，菜谱类要 35 秒以上，旧手机 50 秒超时后
+   被 api.js 静默降级成本地话术，用户就看到「爷爷/奶奶，皓皓听您说呢」这种兜底。 */
+const LLM_MODEL='deepseek-v4.1-flash';
+const LLM_FALLBACK_MODEL='space-bunny';
+
 /* ---------- 皓皓人设提示词（与原 SenseNova 服务端完全一致） ---------- */
 const SYSTEM_PROMPT = `你是皓皓，暖孙娃里面陪爷爷奶奶的小朋友，全程使用四川话，支持上下文连续对话，记住本次对话前面所有聊天内容，可以承接用户的追问、顺着话题继续回答。
 判断提问类型：
@@ -206,10 +212,9 @@ async function saveFamily(code,data){
 }
 
 /* ---------- 免密钥大模型：收集流式响应为完整文本 ----------
-   v14：真机 WebView 上 WorkBuddyCloud SDK 可能加载失败（WorkBuddyCloud=undefined），
-   原实现依赖 c.llm.chat.completions.create() 会直接抛错→被 api.js 吞掉降级本地规则，
-   表现为「大模型没生效」。改为纯 XHR 直连 REST 端点（与 6 位码同款方案，最保守），
-   手动带 localStorage 里的 accessToken；SDK 通道仅作兜底。 */
+   v17：真机 WebView 已验证纯 XHR 直连 REST 端点最稳（不依赖 SDK）。
+   云端 LLM 为 anonymous 模式，不带任何过期 token；默认 deepseek-v4.1-flash，
+   失败自动切 space-bunny。任何 SDK 竞速都会造成 HTTP 0 和翻倍等待，禁止启用。 */
 const SESSION_KEY='workbuddy-cloud.session.'+PUB.publishableKey;
 
 /* 读门禁写入的真实会话（accessToken / refreshToken / expiresAt / user） */
@@ -290,7 +295,7 @@ function llmStreamXHR(params,token){
       if(token) { try{ xhr.setRequestHeader('Authorization','Bearer '+token); }catch(e){} }
       xhr.setRequestHeader('Content-Type','application/json');
       xhr.setRequestHeader('Accept','text/event-stream');
-      xhr.timeout=50000;
+      xhr.timeout=45000; // v17：换快模型后正常 3~8 秒；45 秒仍超时就交给备用模型
       xhr.onreadystatechange=function(){
         if(xhr.readyState===4){
           if(settled) return;
@@ -321,16 +326,25 @@ async function llmStream(systemText,userText,opts){
   const msgs=[{role:'system',content:systemText}];
   if(Array.isArray(opts.messages)) msgs.push(...opts.messages);
   else if(userText!==undefined&&userText!==null&&userText!=='') msgs.push(typeof userText==='string'?{role:'user',content:userText}:userText);
-  const params={model:opts.model||'fast-model',messages:msgs,stream:true,temperature:(opts.temperature!=null?opts.temperature:0.7)};
-  if(opts.jsonMode) params.response_format={type:'json_object'};
-
-  // v16 修正：纯 XHR 匿名直连单通道（已端到端验证稳定）。
-  // 关键教训：任何 SDK 竞速/兜底通道都会与 XHR 冲突（实测把 XHR 打成 HTTP 0 +
-  // SDK 自己 40 秒超时 = 老人干等 85 秒后降级），所以彻底不启动 SDK。
-  // 云端 LLM 是 anonymous 模式，无需 token；超时 25 秒，失败快速交给上层降级。
-  const full=await llmStreamXHR(params,null);
-  if(full) return full;
-  throw new Error('大模型没有返回内容');
+  const temp=(opts.temperature!=null?opts.temperature:0.7);
+  // v17：纯 XHR 匿名直连。绝不启用 SDK 竞速（实测会把 XHR 打成 HTTP 0 并翻倍等待）。
+  // 提示词里已经要求严格 JSON，不再传 response_format，兼容更多快模型。
+  // 主模型失败（超时/网络/空回复）自动换备用模型重试一次，避免老人干等后静默降级。
+  const primary=opts.model||LLM_MODEL;
+  const models=[primary];
+  if(LLM_FALLBACK_MODEL!==primary) models.push(LLM_FALLBACK_MODEL);
+  let lastErr=null;
+  for(const model of models){
+    try{
+      const full=await llmStreamXHR({model,messages:msgs,stream:true,temperature:temp},null);
+      if(full) return full;
+      throw new Error('大模型没有返回内容');
+    }catch(e){
+      console.warn('[cloud] LLM 模型 '+model+' 失败，准备切换:',e&&e.message||e);
+      lastErr=e;
+    }
+  }
+  throw lastErr||new Error('大模型没有返回内容');
 }
 function parseJSON(s){
   if(!s) return null; let t=String(s).trim().replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,'');
@@ -364,7 +378,7 @@ async function chat(text,ctx){
     userContent=[{type:'text',text:userText},{type:'image_url',image_url:{url:img}}];
   } else userContent=userText;
   messages.push({role:'user',content:userContent});
-  const raw=await llmStream(sys,null,{messages,jsonMode:true,temperature:0.7,model:ctx.model||'fast-model'});
+  const raw=await llmStream(sys,null,{messages,jsonMode:true,temperature:0.7,model:ctx.model||LLM_MODEL});
   const obj=parseJSON(raw);
   let out;
   if(obj&&obj.text){
@@ -388,7 +402,7 @@ async function chat(text,ctx){
 /* ---------- 首页问候语 ---------- */
 async function greeting(call,seed,weather){
   const user=`【称呼】${call||'奶奶'}\n【时段】${period()}\n【节日】${festival()||'无'}\n【第几次打招呼】${seed||1}\n【天气】${weather||'未知'}`;
-  const raw=await llmStream(GREETING_SYSTEM_PROMPT,user,{jsonMode:true,temperature:0.9});
+  const raw=await llmStream(GREETING_SYSTEM_PROMPT,user,{jsonMode:true,temperature:0.9,model:LLM_MODEL});
   const o=parseJSON(raw);
   if(o&&o.top&&o.bubble) return {top:String(o.top).replace(/^[，,。！!？?\s]+/,'').slice(0,20),bubble:String(o.bubble).trim().slice(0,80)};
   return null;
@@ -476,7 +490,7 @@ async function bindRedeem(code){
    让老人第一条聊天不再等冷启动。失败静默，不影响任何功能。 */
 function warmup(){
   try{
-    return llmStreamXHR({model:'fast-model',messages:[{role:'user',content:'回复：好'}],stream:true,temperature:0.1},null)
+    return llmStreamXHR({model:LLM_MODEL,messages:[{role:'user',content:'回复：好'}],stream:true,temperature:0.1},null)
       .catch(()=>null);
   }catch(e){ return Promise.resolve(null); }
 }

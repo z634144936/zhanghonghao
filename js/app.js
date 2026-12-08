@@ -756,7 +756,9 @@ function doChatReply(res, job){
         </div>
         <div class="shop-note">上面是皓皓估的参考价，点开就能看到现在的真实价格哈</div>
       </div>`:'';
-      body.insertAdjacentHTML('beforeend',`<div class="msg-row baby"><img class="msg-avatar" src="assets/expressions/base_idle.png" alt=""><div class="bubble">${esc(reply)}${shopHTML}</div></div>`);
+      // v17：离线兜底必须看得见，避免「明明没用上大模型却显示成正常回答」
+      const fallbackNote=res.fallback?`<div class="llm-note">离线回答 · ${esc(res.fallbackReason||'这次没连上大模型')}</div>`:'';
+      body.insertAdjacentHTML('beforeend',`<div class="msg-row baby"><img class="msg-avatar" src="assets/expressions/base_idle.png" alt=""><div class="bubble">${esc(reply)}${fallbackNote}${shopHTML}</div></div>`);
       const bubbles=$$('.baby .bubble',body);
       if(bubbles.length){ const last=bubbles[bubbles.length-1]; last.classList.add('speaking'); setTimeout(()=>last.classList.remove('speaking'),2200); }
       scrollChat();

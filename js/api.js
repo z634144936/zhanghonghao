@@ -63,8 +63,12 @@ const NuwaAPI = {
         if(res&&res.text){ return res; }
       }catch(e){
         const code=e&&(e.error&&e.error.code||e.code);
+        const msg=String(e&&e.message||e||'');
         if(code==='login_required'){ console.warn('[NuwaAPI] 需要先登录'); throw e; }
-        console.warn('[NuwaAPI] 云端对话失败，降级本地:',e&&e.message||e);
+        // v17：降级必须可见。以前静默返回本地话术，老人以为大模型生效了，
+        // 子女也看不出「爷爷/奶奶，皓皓听您说呢」其实是离线兜底。
+        console.error('[NuwaAPI] 云端对话失败，本次使用离线回答:',msg);
+        return Object.assign(localLLM(text,ctx),{fallback:true,fallbackReason:msg});
       }
     }
     return localLLM(text,ctx);
