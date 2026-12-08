@@ -778,7 +778,7 @@ function doChatReply(res, job){
     },450);
 }
 function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
-function scrollChat(){ const b=$('#chat-body'); if(b) b.scrollTop=b.scrollHeight; }
+function scrollChat(){ const b=$('#chat-body'); if(b) requestAnimationFrame(()=>{ b.scrollTop=b.scrollHeight; }); }
 $('#chat-init').textContent=`${S.call}，您今天想和${S.babyName}聊点什么呀？`;
 
 /* 语音识别：优先真实 Web Speech API（支持普通话/四川话），失败降级手动选句 */
@@ -877,15 +877,21 @@ $('#photo-input') && $('#photo-input').addEventListener('change',async e=>{
 });
 $('#photo-clear') && $('#photo-clear').addEventListener('click',()=>{ clearPhoto(); toast('照片取消啦'); });
 
-$('#chat-clear').addEventListener('click',()=>{
-  modal({icon:'🧹',title:'清空这次聊天？',text:'聊天记录会清掉，皓皓记住的事情不会丢。',buttons:[
-    {label:'清空',cls:'btn-ghost',action:()=>{
-      $('#chat-body').innerHTML=`<div class="chat-tip">点住大麦克风，慢慢说话</div><div class="msg-row baby"><img class="msg-avatar" src="assets/expressions/base_idle.png" alt=""><div class="bubble">${S.call}，咱们重新聊，您想说什么呀？</div></div>`;
-      S.chat=[];lastPhoto=null;clearPhoto();save();toast('清空啦');
-    }},
-    {label:'算了',cls:'btn-primary'}
-  ]});
-});
+/* v18：清空直接生效——老人不需要先读懂确认弹窗。
+   同时把排队中的请求/正在想气泡一起清掉，避免清空后又冒出旧回答。 */
+function clearChat(){
+  try{
+    chatQueue.length=0; chatBusy=false;
+    if(thinkingEl){ try{thinkingEl.remove();}catch(e){} thinkingEl=null; }
+    const body=$('#chat-body');
+    if(body){
+      body.innerHTML=`<div class="chat-tip">点住大麦克风，慢慢说话</div><div class="msg-row baby"><img class="msg-avatar" src="assets/expressions/base_idle.png" alt=""><div class="bubble">${S.call}，咱们重新聊，您想说什么呀？</div></div>`;
+      body.scrollTop=0;
+    }
+    S.chat=[];lastPhoto=null;clearPhoto();save();toast('清空啦，咱们重新聊');
+  }catch(e){ console.error('[clearChat]',e); toast('清空没成功，再点一次试试'); }
+}
+window.clearChat=clearChat;
 
 /* ---------- 拍照识图（CV 接口 + 手动面板兜底） ---------- */
 const SCENE_LABEL={medicine:'💊 药品',food:'🍲 饭菜',plant:'🌺 花草',photo:'🖼 老照片',ad:'📄 广告单'};
