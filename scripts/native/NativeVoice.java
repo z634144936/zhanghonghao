@@ -2,6 +2,7 @@ package com.nuansunwa.plugin;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.speech.RecognizerIntent;
 
@@ -47,9 +48,11 @@ public class NativeVoice extends Plugin {
                 tts.setLanguage(Locale.CHINA);
             }
             tts.setSpeechRate(rate);
-            tts.setVolume(volume);
+            // TextToSpeech 无 setVolume(float) 方法；音量用 speak 的 params Bundle 传入
             String utteranceId = "nsw" + System.currentTimeMillis();
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
+            Bundle params = new Bundle();
+            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume);
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId);
             JSObject ret = new JSObject();
             ret.put("ok", true);
             call.resolve(ret);
