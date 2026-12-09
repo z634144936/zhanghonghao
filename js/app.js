@@ -1781,20 +1781,11 @@ function gateReset(){
     return null;
   }
   function fit(b){
-    var scr=closestScreen(b); if(!scr) return;
-    var bar=scr.querySelector('.topbar');
-    var ctl=scr.querySelector('.chat-controls,.family-compose');
-    var used=0;
-    if(bar) used+=bar.offsetHeight;
-    if(ctl) used+=ctl.offsetHeight;
-    var h=scr.clientHeight-used;
-    if(!(h>120)) h=Math.max(120,(scr.clientHeight||window.innerHeight)-130);
-    // 用 important 覆盖样式表里 body.native-full ... height:0!important
-    b.style.setProperty('height',h+'px','important');
-    b.style.setProperty('max-height',h+'px','important');
-    b.style.setProperty('min-height',h+'px','important');
+    // v21：不再写死消息区高度。写死像素会让 flex 失去弹性——打字框展开/键盘弹起时
+    // 控制区顶部被顶在半空、下方留白（用户截图症状）。改回 CSS flex:1 + min-height:0
+    // 自然吃掉剩余空间，控制区永远贴容器底部；滚动仍由下面的 touch 接管负责，不依赖高度。
+    // 这里只做老 WebView 的 touch-action / overflow 兜底。
     b.style.setProperty('overflow-y','auto','important');
-    // none：禁止 WebView 原生手势接管（pan-y 会在真机中途发 touchcancel 把滚动掐断）
     b.style.setProperty('touch-action','none','');
   }
   function bindTouchScroll(el){

@@ -216,10 +216,9 @@ button{cursor:pointer;border:none;background:none}
 .bubble.speaking{animation:speak .5s ease-in-out infinite alternate}
 @keyframes speak{to{box-shadow:0 0 0 4px rgba(240,138,60,.25)}}
 .chat-controls{flex-shrink:0;background:#fff;border-top:1px solid var(--line);padding:12px 16px 18px}
-/* v20：输入栏永远贴底——controls 用 flex 列，输入行用 margin-top:auto 沉到最底，
-   「查看记住的事」等附加行留在输入行上方；打字行展开时整块仍在底部。 */
-body.native-full #el-chat .chat-controls{display:flex;flex-direction:column}
-body.native-full #el-chat .chat-controls .input-row{margin-top:auto}
+/* v20/v21：控制区贴底——「查看记住的事」在输入行上方；整块 controls 用 flex:0 0 auto
+   贴在消息区下方，输入行是最后一行。高度交给消息区 flex:1 自然伸缩，不写死像素。 */
+body.native-full #el-chat .chat-controls{flex:0 0 auto!important}
 body.native-full #el-chat .chat-controls .chat-extra{margin-top:0;margin-bottom:8px}
 .asr-panel{text-align:center;padding:8px;color:var(--orange-d);font-weight:700;font-size:15px}
 .asr-wave{display:flex;justify-content:center;gap:5px;height:26px;align-items:center;margin-bottom:4px}
@@ -657,7 +656,9 @@ body.native-full #fam-msg{overflow:hidden!important}
 body.native-full #el-chat .chat-body,
 body.native-full #el-family .family-chat-body,
 body.native-full #fam-msg .fam-chat-body{
-  flex:1 1 0!important;height:0!important;min-height:0!important;
+  /* v21：只用 flex:1 + min-height:0 撑满剩余高度，去掉 height:0（老 WebView 会当成真高度导致
+     控制区浮空）。滚动由 app.js 的 touch 接管负责，不依赖 CSS 原生滚动。 */
+  flex:1 1 0!important;min-height:0!important;
   overflow-y:auto!important;overflow-x:hidden!important;
   -webkit-overflow-scrolling:touch;overscroll-behavior:contain;
 }

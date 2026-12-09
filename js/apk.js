@@ -101,10 +101,13 @@ function checkSilence(state,hours){
 /* ---------- 全屏铺满：给老 WebView 兜底真实视口尺寸 ---------- */
 function fitScreen(){
   try{
-    // 真机高度以 window.innerHeight / visualViewport 为准，兼容不认识 100dvh 的老 WebView
+    // v21：键盘弹起时，不同 WebView 只有部分尺寸源会收缩，取最小值作为可视高度，
+    // 让应用（含贴底控制区）压到键盘上沿，而不是浮在半空、下方留白。
     const vv=window.visualViewport;
-    const h=Math.round((vv&&vv.height)||window.innerHeight||document.documentElement.clientHeight);
-    const w=Math.round((vv&&vv.width)||window.innerWidth||document.documentElement.clientWidth);
+    const hs=[vv&&vv.height,window.innerHeight,document.documentElement.clientHeight].filter(x=>x>0);
+    const ws=[vv&&vv.width,window.innerWidth,document.documentElement.clientWidth].filter(x=>x>0);
+    const h=Math.round(hs.length?Math.min.apply(null,hs):752);
+    const w=Math.round(ws.length?Math.min.apply(null,ws):390);
     const root=document.documentElement;
     root.style.setProperty('--app-h',h+'px');
     root.style.setProperty('--app-w',w+'px');
