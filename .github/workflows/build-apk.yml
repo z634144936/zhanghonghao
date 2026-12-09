@@ -37,51 +37,9 @@ jobs:
         run: npx cap add android
 
       # v25：注入原生语音插件 NativeVoice（android/ 被 gitignore，CI 现场生成工程需手动放入并注册）
+      # 逻辑放独立脚本，避免嵌在 YAML run 块里的多行字符串引发缩进解析错误
       - name: 注入原生语音插件 NativeVoice
-        run: |
-          python3 - <<'PY'
-          import json, os
-          app_id=json.load(open('capacitor.config.json'))['appId']
-          pkg_path=app_id.replace('.','/')
-
-          # 1) 复制插件源码
-          src='scripts/native/NativeVoice.java'
-          dst='android/app/src/main/java/com/nuansunwa/plugin/NativeVoice.java'
-          os.makedirs(os.path.dirname(dst), exist_ok=True)
-          open(dst,'w',encoding='utf-8').write(open(src,encoding='utf-8').read())
-          print('plugin copied:', dst)
-
-          # 2) 生成 MainActivity（registerPlugin 必须在 super.onCreate 之前：super 里会 load() 建 bridge）
-          main='android/app/src/main/java/%s/MainActivity.java'%pkg_path
-          os.makedirs(os.path.dirname(main), exist_ok=True)
-          java='''package %s;
-
-import android.os.Bundle;
-import com.getcapacitor.BridgeActivity;
-import com.nuansunwa.plugin.NativeVoice;
-
-public class MainActivity extends BridgeActivity {
-    @Override
-    public void onCreate(Bundle savedInstanceState) {
-        registerPlugin(NativeVoice.class);
-        super.onCreate(savedInstanceState);
-    }
-}
-''' % app_id
-          open(main,'w',encoding='utf-8').write(java)
-          print('MainActivity written:', main)
-
-          # 3) Manifest：键盘模式 + 录音权限
-          p='android/app/src/main/AndroidManifest.xml'
-          s=open(p,encoding='utf-8').read()
-          if 'windowSoftInputMode' not in s:
-              s=s.replace('android:exported="true">',
-                          'android:exported="true"\n            android:windowSoftInputMode="adjustResize">')
-          if 'android.permission.RECORD_AUDIO' not in s:
-              s=s.replace('</manifest>', '    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n</manifest>')
-          open(p,'w',encoding='utf-8').write(s)
-          print('Manifest patched: adjustResize=%s RECORD_AUDIO=%s' % ('adjustResize' in s, 'RECORD_AUDIO' in s))
-          PY
+        run: python3 scripts/native/inject.py
 
       - name: 同步 Capacitor 插件与资源
         run: npx cap sync android
