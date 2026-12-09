@@ -778,7 +778,7 @@ function doChatReply(res, job){
     },450);
 }
 function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
-function scrollChat(){ const b=$('#chat-body'); if(b) requestAnimationFrame(()=>{ b.scrollTop=b.scrollHeight; }); }
+function scrollChat(){ const b=$('#chat-body'); if(b) requestAnimationFrame(()=>{ if(window.__NSWFitChat) window.__NSWFitChat(); b.scrollTop=b.scrollHeight; }); }
 $('#chat-init').textContent=`${S.call}，您今天想和${S.babyName}聊点什么呀？`;
 
 /* 语音识别：优先真实 Web Speech API（支持普通话/四川话），失败降级手动选句 */
@@ -1762,6 +1762,103 @@ function gateReset(){
   // 门禁由 gate.js 独立管理（它在最前面加载、只读真实 token）。
   // 这里绝不再 toggle 门禁：SDK 的空壳 session 会导致误判为已登录、把门禁关掉。
   updateCloudAccountUI();
+})();
+
+/* ===== v19：真机 WebView 触摸滚动接管 =====
+   老 Android WebView 对 overflow:auto + flex 的原生触摸滚动支持不稳
+   （无头浏览器能滚、真机滚不动）。这里不赌 CSS：每次触摸前按可视区把
+   消息区高度算成固定像素(inline !important 覆盖 v18 的 height:0!important)，
+   再把手指位移直接写进 scrollTop，彻底绕开 WebView 的 flex 滚动差异。
+   事件只绑在消息内容区，不碰输入栏按钮；用 passive:false 才能 preventDefault
+   抑制原生回弹，JS 与原生不会双滚。 */
+(function(){
+  var TARGETS=['#chat-body','#family-chat-body','#fam-chat-body'];
+  function closestScreen(el){
+    while(el && el!==document.body){
+      if(el.classList && el.classList.contains('screen')) return el;
+      el=el.parentElement;
+    }
+    return null;
+  }
+  function fit(b){
+    var scr=closestScreen(b); if(!scr) return;
+    var bar=scr.querySelector('.topbar');
+    var ctl=scr.querySelector('.chat-controls,.family-compose');
+    var used=0;
+    if(bar) used+=bar.offsetHeight;
+    if(ctl) used+=ctl.offsetHeight;
+    var h=scr.clientHeight-used;
+    if(!(h>120)) h=Math.max(120,(scr.clientHeight||window.innerHeight)-130);
+    // 用 important 覆盖样式表里 body.native-full ... height:0!important
+    b.style.setProperty('height',h+'px','important');
+    b.style.setProperty('max-height',h+'px','important');
+    b.style.setProperty('min-height',h+'px','important');
+    b.style.setProperty('overflow-y','auto','important');
+    // none：禁止 WebView 原生手势接管（pan-y 会在真机中途发 touchcancel 把滚动掐断）
+    b.style.setProperty('touch-action','none','');
+  }
+  function bindTouchScroll(el){
+    if(!el || el.__tScroll) return;
+    el.__tScroll=true;
+    var sy=0, st=0, active=false, vy=0, lastY=0, lastT=0, glideRAF=0;
+    function stopGlide(){ if(glideRAF){ cancelAnimationFrame(glideRAF); glideRAF=0; } }
+    el.addEventListener('touchstart',function(e){
+      if(e.touches.length!==1){ active=false; return; }
+      stopGlide();
+      try{ fit(el); }catch(err){}
+      sy=lastY=e.touches[0].clientY;
+      st=el.scrollTop; vy=0; lastT=Date.now();
+      active=true;
+    },{passive:true});
+    el.addEventListener('touchmove',function(e){
+      if(!active || e.touches.length!==1) return;
+      var y=e.touches[0].clientY;
+      var dy=y - sy;   // 手指下滑 dy>0 -> scrollTop 减小
+      var max=el.scrollHeight-el.clientHeight;
+      if(max<=1 || Math.abs(dy)<2) return;
+      var next=st-dy;
+      if(next<0) next=0;
+      if(next>max) next=max;
+      el.scrollTop=next;
+      // 记录瞬时速度（px/ms），用于松手后的惯性
+      var now=Date.now(), dt=now-lastT;
+      if(dt>0){ vy=(y-lastY)/dt; lastY=y; lastT=now; }
+      if(e.cancelable) e.preventDefault();
+    },{passive:false});
+    function onEnd(){
+      if(!active) return;
+      active=false;
+      // 惯性：松手后按最近速度继续滑一小段，逐渐减速（手感接近原生）
+      var v=vy;
+      if(Math.abs(v)<0.08) return;           // 速度太小不滑
+      var max=el.scrollHeight-el.clientHeight;
+      var step=0;
+      function glide(){
+        step++;
+        var move=-v*16;                       // 每帧约 16ms 的位移
+        var next=el.scrollTop+move;
+        if(next<0||next>max){ stopGlide(); return; }
+        el.scrollTop=next;
+        v*=0.92;                              // 摩擦减速
+        if(Math.abs(v)<0.02||step>60){ stopGlide(); return; }
+        glideRAF=requestAnimationFrame(glide);
+      }
+      glideRAF=requestAnimationFrame(glide);
+    }
+    el.addEventListener('touchend',onEnd);
+    el.addEventListener('touchcancel',function(){ active=false; stopGlide(); });
+  }
+  function initTouchScroll(){
+    TARGETS.forEach(function(s){ bindTouchScroll(document.querySelector(s)); });
+    window.addEventListener('resize',function(){
+      TARGETS.forEach(function(s){ var b=document.querySelector(s); if(b) try{ fit(b); }catch(e){} });
+    },false);
+  }
+  window.__NSWFitChat=function(){
+    TARGETS.forEach(function(s){ var b=document.querySelector(s); if(b) try{ fit(b); }catch(e){} });
+  };
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',initTouchScroll);
+  else initTouchScroll();
 })();
 
 console.log('暖孙娃原型已加载', S);
