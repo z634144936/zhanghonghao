@@ -36,6 +36,19 @@ jobs:
       - name: 添加 Android 平台
         run: npx cap add android
 
+      # v22：键盘弹起时收缩 WebView 视口（而非平移），让输入栏贴键盘上沿（QQ 同款）
+      - name: 设置键盘模式 adjustResize
+        run: |
+          python3 - <<'PY'
+          p = 'android/app/src/main/AndroidManifest.xml'
+          s = open(p, encoding='utf-8').read()
+          if 'windowSoftInputMode' not in s:
+              s = s.replace('android:exported="true">',
+                            'android:exported="true"\n            android:windowSoftInputMode="adjustResize">')
+          open(p, 'w', encoding='utf-8').write(s)
+          print('adjustResize set:', 'windowSoftInputMode' in s)
+          PY
+
       - name: 同步 Capacitor 插件与资源
         run: npx cap sync android
 

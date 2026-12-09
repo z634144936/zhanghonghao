@@ -101,15 +101,14 @@ function checkSilence(state,hours){
 /* ---------- 全屏铺满：给老 WebView 兜底真实视口尺寸 ---------- */
 function fitScreen(){
   try{
-    // v21：键盘弹起时，不同 WebView 只有部分尺寸源会收缩，取最小值作为可视高度，
-    // 让应用（含贴底控制区）压到键盘上沿，而不是浮在半空、下方留白。
-    const vv=window.visualViewport;
-    const hs=[vv&&vv.height,window.innerHeight,document.documentElement.clientHeight].filter(x=>x>0);
-    const ws=[vv&&vv.width,window.innerWidth,document.documentElement.clientWidth].filter(x=>x>0);
-    const h=Math.round(hs.length?Math.min.apply(null,hs):752);
-    const w=Math.round(ws.length?Math.min.apply(null,ws):390);
+    // v22：高度彻底交给 CSS 100%（html/body.native-full=100%），JS 不再写入 --app-h。
+    // 原因：v21 取 visualViewport/innerHeight/clientHeight 最小值，真机上某个源（常见是
+    // visualViewport.height 在工程机/键盘场景偏小）会把 --app-h 压成半屏 → 容器被 CSS 的
+    // height:var(--app-h)!important 压成半屏 → 内容浮空、下半屏空白（用户截图症状）。
+    // 现在 CSS 用 100% 跟随布局视口，键盘弹起由 manifest 的 adjustResize 收缩视口，
+    // 控制区自然贴键盘上沿（QQ 同款），不需要任何 JS 像素计算。
     const root=document.documentElement;
-    root.style.setProperty('--app-h',h+'px');
+    const w=Math.round(window.innerWidth||document.documentElement.clientWidth||390);
     root.style.setProperty('--app-w',w+'px');
   }catch(e){}
 }

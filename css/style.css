@@ -645,9 +645,12 @@ body.native-full .qc-icon{width:40px;height:40px;font-size:21px}
 body.native-full .topbar{position:sticky;top:0}
 /* 游戏/回忆墙/设置等滚动页：铺满且可滚 */
 body.native-full .screen:not(#el-home){overflow-y:auto;-webkit-overflow-scrolling:touch}
-/* 老 WebView 的 dvh 兜底：用 JS 写入 --app-h 时优先用它 */
-body.native-full .phone{height:var(--app-h,100dvh)!important}
-body.native-full .stage{height:var(--app-h,100dvh)!important}
+/* v22：高度交给 CSS 100% 自管理（html,body.native-full 已 height:100%）。
+   不再用 JS 写入的 --app-h——v21 取 visualViewport/innerHeight/clientHeight 最小值，
+   真机上某个源偏小会把整个容器压成半屏，导致内容浮空、下半屏空白（用户截图症状）。
+   键盘弹起由 manifest 的 adjustResize 收缩可视区，控制区自然贴键盘上沿（QQ 同款机制）。 */
+body.native-full .phone{height:100%!important}
+body.native-full .stage{height:100%!important}
 
 /* v18：长回答必须能上下滑——把滚动只交给消息区，不让外层 screen 抢滚动 */
 body.native-full #el-chat,
