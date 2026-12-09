@@ -232,8 +232,13 @@ body.native-full #el-chat .chat-controls .chat-extra{margin-top:0;margin-bottom:
 .mic-btn{flex:1;background:var(--orange);color:#fff;border-radius:20px;padding:14px;font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 6px 16px rgba(240,138,60,.35)}
 .mic-btn span{font-size:17px}
 .mic-btn:active{background:var(--orange-d)}
+/* v25：按住说话录音中的高亮反馈，让老人知道皓皓在听 */
+.mic-btn.recording{background:var(--orange-d)!important;box-shadow:0 0 0 4px rgba(240,138,60,.35),0 6px 16px rgba(240,138,60,.45)!important;animation:micPulse 1s ease-in-out infinite}
+@keyframes micPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}
 .photo-btn,.type-btn{background:#fff;border:2px solid var(--line);border-radius:18px;padding:12px 12px;font-weight:800;color:var(--brown2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:19px;min-width:58px;transition:.18s}
 .photo-btn{border-color:#F2C489;color:#C96B25;background:#FFF9F0}
+/* v25：拍摄按钮与普通照片按钮轻微区分 */
+.cam-btn{border-color:#F0A868;background:#FFF0E2}
 .photo-btn span,.type-btn span{font-size:12px}
 .photo-btn:active,.type-btn:active{transform:scale(.95)}
 .type-row{display:flex;gap:8px;margin-top:10px}

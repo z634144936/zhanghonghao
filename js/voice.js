@@ -61,7 +61,11 @@ function createRecognizer(lang,onResult,onError){
       start(){
         stopped=false;
         global.NativeVoice.recognize({lang:langMap[lang]||'zh-CN'})
-          .then(txt=>{ if(!stopped&&onResult) onResult({results:[[{transcript:txt||''}]]}); })
+          .then(ret=>{
+            // 插件 resolve({text})；兼容旧版直接 resolve 字符串
+            const txt=(ret&&typeof ret==='object'&&ret.text)||(typeof ret==='string'?ret:'');
+            if(!stopped&&onResult) onResult({results:[[{transcript:txt||''}]]});
+          })
           .catch(err=>{ if(!stopped&&onError) onError({error:String(err&&err.message||err)}); });
       },
       stop(){ stopped=true; if(typeof global.NativeVoice.stop==='function'){try{global.NativeVoice.stop();}catch(e){}} }

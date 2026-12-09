@@ -792,13 +792,18 @@ function showQuickFallback(){
   $('#quick-panel').classList.remove('hidden');
 }
 let recognizer=null;
-$('#mic-btn').addEventListener('click',()=>{
+let _asrStarting=false; // v25：防 pointerdown + click 双触发
+function startElderVoice(){
+  if(_asrStarting) return;
+  _asrStarting=true;
+  setTimeout(()=>{ _asrStarting=false; },800);
   const panel=$('#asr-panel');
   panel.classList.remove('hidden');
   $('#quick-panel').classList.add('hidden');
+  const mic=$('#mic-btn'); if(mic) mic.classList.add('recording');
   NuwaAPI.stopSpeak();
   setListening(true); // 录音中 -> 聆听循环
-  const onDone=()=>{ panel.classList.add('hidden'); setListening(false); };
+  const onDone=()=>{ panel.classList.add('hidden'); setListening(false); if(mic) mic.classList.remove('recording'); };
   recognizer=NuwaAPI.createRecognizer(S.currentLang,
     txt=>{ onDone(); if(txt&&txt.trim()){ sendChat(txt.trim(),{image:pendingPhoto}); clearPhoto(); } else if(pendingPhoto){ sendChat('请看看这张照片，告诉我是什么。',{image:pendingPhoto}); clearPhoto(); } else showQuickFallback(); },
     err=>{ onDone(); console.warn('[ASR]',err); showQuickFallback(); }
@@ -806,13 +811,19 @@ $('#mic-btn').addEventListener('click',()=>{
   if(recognizer){
     try{ recognizer.start(); }
     catch(e){ onDone(); showQuickFallback(); }
-    // 8 秒无结果自动收尾
-    setTimeout(()=>{ try{ recognizer&&recognizer.stop(); }catch(e){} },8000);
+    // v25：系统识别界面由用户点"完成"结束；这里只做 20 秒兜底收起（不打断已发出的识别）
+    setTimeout(()=>{ onDone(); },20000);
   }else{
     // 浏览器不支持语音识别 → 模拟降级
     setTimeout(()=>{ onDone(); showQuickFallback(); },1200);
   }
-});
+}
+// v25：按住说话——pointerdown 立即响应（真机长按不触发 click 的问题由此根治），click 兜底桌面
+const _mic=$('#mic-btn');
+if(_mic){
+  _mic.addEventListener('pointerdown',e=>{ e.preventDefault(); startElderVoice(); });
+  _mic.addEventListener('click',()=>{ startElderVoice(); });
+}
 $('#type-toggle').addEventListener('click',()=>{
   const row=$('#type-row'); row.classList.toggle('hidden');
   if(!row.classList.contains('hidden')) $('#type-input').focus();
@@ -855,13 +866,7 @@ function compressImageFile(file,max,quality){
     reader.readAsDataURL(file);
   });
 }
-$('#photo-btn') && $('#photo-btn').addEventListener('click',()=>{
-  NuwaAPI.stopSpeak();
-  $('#photo-input').click();
-});
-$('#photo-input') && $('#photo-input').addEventListener('change',async e=>{
-  const file=e.target.files&&e.target.files[0];
-  e.target.value='';
+async function handleElderPhoto(file){
   if(!file) return;
   if(!/^image\//.test(file.type)){ toast('请选择一张照片'); return; }
   toast('照片收到啦，正在准备好…');
@@ -874,6 +879,27 @@ $('#photo-input') && $('#photo-input').addEventListener('change',async e=>{
     const inp=$('#type-input');
     if(inp){ inp.placeholder='想问啥？例如：这是什么药？怎么吃？'; inp.focus(); }
   }catch(err){ console.warn('[photo]',err); toast('这张照片打不开，换一张试试'); }
+}
+$('#photo-btn') && $('#photo-btn').addEventListener('click',()=>{
+  NuwaAPI.stopSpeak();
+  $('#photo-input').click();
+});
+$('#photo-input') && $('#photo-input').addEventListener('change',async e=>{
+  const file=e.target.files&&e.target.files[0];
+  e.target.value='';
+  await handleElderPhoto(file);
+});
+// v25：拍摄——直接调起摄像头（capture=environment），拍完复用同一识图流程
+$('#camera-btn') && $('#camera-btn').addEventListener('click',()=>{
+  NuwaAPI.stopSpeak();
+  const ci=$('#camera-input');
+  if(ci){ ci.value=''; ci.click(); }
+  else toast('这台设备暂时不能拍照，用照片选一张吧');
+});
+$('#camera-input') && $('#camera-input').addEventListener('change',async e=>{
+  const file=e.target.files&&e.target.files[0];
+  e.target.value='';
+  await handleElderPhoto(file);
 });
 $('#photo-clear') && $('#photo-clear').addEventListener('click',()=>{ clearPhoto(); toast('照片取消啦'); });
 
@@ -1260,10 +1286,12 @@ function renderFamilyHome(){
 const FAMILY_SIDES={
   elder: {body:'#family-chat-body',input:'#family-type-input',photoInput:'#family-photo-input',
           preview:'#family-photo-preview',thumb:'#family-photo-thumb',photoClear:'#family-photo-clear',
-          mic:'#family-mic-btn',photo:'#family-photo-btn',send:'#family-send-btn'},
+          mic:'#family-mic-btn',photo:'#family-photo-btn',send:'#family-send-btn',
+          camera:'#family-camera-btn',cameraInput:'#family-camera-input'},
   family:{body:'#fam-chat-body',input:'#fam-type-input',photoInput:'#fam-photo-input',
           preview:'#fam-photo-preview',thumb:'#fam-photo-thumb',photoClear:'#fam-photo-clear',
-          mic:'#fam-mic-btn',photo:'#fam-photo-btn',send:'#fam-send-btn'}
+          mic:'#fam-mic-btn',photo:'#fam-photo-btn',send:'#fam-send-btn',
+          camera:'#fam-camera-btn',cameraInput:'#fam-camera-input'}
 };
 let famPendingPhoto={elder:null,family:null};
 function famNow(){ return new Date().toTimeString().slice(0,5); }
@@ -1369,11 +1397,15 @@ function famDoVoice(side){
   const cfg=FAMILY_SIDES[side];
   $(cfg.send)&&$(cfg.send).addEventListener('click',()=>famDoSend(side));
   $(cfg.input)&&$(cfg.input).addEventListener('keydown',e=>{if(e.key==='Enter')famDoSend(side);});
-  $(cfg.mic)&&$(cfg.mic).addEventListener('click',()=>famDoVoice(side));
+  if($(cfg.mic)){
+    let _busy=false;
+    const fire=()=>{ if(_busy) return; _busy=true; setTimeout(()=>{_busy=false;},800); famDoVoice(side); };
+    $(cfg.mic).addEventListener('pointerdown',e=>{ e.preventDefault(); fire(); });
+    $(cfg.mic).addEventListener('click',fire);
+  }
   $(cfg.photo)&&$(cfg.photo).addEventListener('click',()=>$(cfg.photoInput).click());
   $(cfg.photoClear)&&$(cfg.photoClear).addEventListener('click',()=>{famClearPhoto(side);toast('照片取消啦');});
-  $(cfg.photoInput)&&$(cfg.photoInput).addEventListener('change',async e=>{
-    const file=e.target.files&&e.target.files[0]; e.target.value='';
+  const handleFamPhoto=async file=>{
     if(!file) return;
     if(!/^image\//.test(file.type)){ toast('请选择一张照片'); return; }
     toast('照片收到啦…');
@@ -1384,7 +1416,19 @@ function famDoVoice(side){
       const p=$(cfg.preview); if(p) p.classList.remove('hidden');
       const inp=$(cfg.input); if(inp) inp.focus();
     }catch(err){ console.warn('[fam photo]',err); toast('这张照片打不开，换一张试试'); }
+  };
+  $(cfg.photoInput)&&$(cfg.photoInput).addEventListener('change',async e=>{
+    const file=e.target.files&&e.target.files[0]; e.target.value='';
+    await handleFamPhoto(file);
   });
+  // v25：家人端拍摄
+  if($(cfg.camera)&&$(cfg.cameraInput)){
+    $(cfg.camera).addEventListener('click',()=>{ NuwaAPI.stopSpeak(); const ci=$(cfg.cameraInput); if(ci){ci.value='';ci.click();} });
+    $(cfg.cameraInput).addEventListener('change',async e=>{
+      const file=e.target.files&&e.target.files[0]; e.target.value='';
+      await handleFamPhoto(file);
+    });
+  }
 });
 $('#family-clear')&&$('#family-clear').addEventListener('click',()=>{
   modal({icon:'🧹',title:'清空家人消息？',text:'两个端的消息记录都会清掉。',buttons:[
