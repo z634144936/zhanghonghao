@@ -810,7 +810,18 @@ function startElderVoice(){
   const onDone=()=>{ panel.classList.add('hidden'); setListening(false); if(mic) mic.classList.remove('recording'); if(hint) hint.textContent='皓皓在认真听您说…'; };
   recognizer=NuwaAPI.createRecognizer(S.currentLang,
     txt=>{ onDone(); if(txt&&txt.trim()){ sendChat(txt.trim(),{image:pendingPhoto}); clearPhoto(); } else if(pendingPhoto){ sendChat('请看看这张照片，告诉我是什么。',{image:pendingPhoto}); clearPhoto(); } else showQuickFallback(); },
-    err=>{ onDone(); const em=(typeof err==='string'?err:(err&&(err.error||err.message)))||'unknown'; console.warn('[ASR]',em); toast('语音暂时用不了（'+em+'），请点"打字"输入～'); showQuickFallback(); }
+    err=>{
+      onDone();
+      const em=(typeof err==='string'?err:(err&&(err.error||err.message)))||'unknown';
+      console.warn('[ASR]',em);
+      // v30：权限类错误给明确引导；App 一启动已主动申请，这里处理被手动拒绝的情况
+      if(/not-allowed|no-permission|permission/i.test(em)){
+        toast('请在弹窗点"允许"麦克风权限，或到手机设置→应用→暖孙娃→权限里开启录音～');
+      }else{
+        toast('语音暂时用不了（'+em+'），请点"打字"输入～');
+      }
+      showQuickFallback();
+    }
   );
   if(recognizer){
     try{ recognizer.start(); }

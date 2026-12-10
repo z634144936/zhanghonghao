@@ -30,13 +30,29 @@ def main():
     java = (
         'package %s;\n\n' % app_id +
         'import android.os.Bundle;\n' +
+        'import android.Manifest;\n' +
+        'import android.content.pm.PackageManager;\n' +
+        'import androidx.core.app.ActivityCompat;\n' +
+        'import androidx.core.content.ContextCompat;\n' +
         'import com.getcapacitor.BridgeActivity;\n' +
         'import com.nuansunwa.plugin.NativeVoice;\n\n' +
         'public class MainActivity extends BridgeActivity {\n' +
+        '    private static final int MIC_PERM_REQ = 2007;\n' +
         '    @Override\n' +
         '    public void onCreate(Bundle savedInstanceState) {\n' +
         '        registerPlugin(NativeVoice.class);\n' +
         '        super.onCreate(savedInstanceState);\n' +
+        '        // v30: App 一启动就主动申请录音权限（QQ/微信同款做法）。\n' +
+        '        // 之前只在点语音时靠插件内部申请，在这台手机上没成功弹出授权框 ->\n' +
+        '        // WebView 请求麦克风被拒 -> Web Speech 报 not-allowed。\n' +
+        '        // 启动即申请，用户授权一次后，原生识别/WebView识别都有权限。\n' +
+        '        try {\n' +
+        '            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)\n' +
+        '                    != PackageManager.PERMISSION_GRANTED) {\n' +
+        '                ActivityCompat.requestPermissions(this,\n' +
+        '                        new String[]{Manifest.permission.RECORD_AUDIO}, MIC_PERM_REQ);\n' +
+        '            }\n' +
+        '        } catch (Exception ignored) {}\n' +
         '    }\n' +
         '}\n'
     )

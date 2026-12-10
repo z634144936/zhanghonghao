@@ -110,17 +110,20 @@ public class NativeVoice extends Plugin {
 
     @PluginMethod
     public void recognize(PluginCall call) {
-        PermissionState micState = getPermissionState("microphone");
-        if (micState != PermissionState.GRANTED) {
-            if (micState == PermissionState.DENIED) {
-                call.reject("no-permission");
-                return;
-            }
-            // v29 关键：回调方法必须带 @PermissionCallback，否则 launcher 找不到 -> reject
-            requestPermissionForAlias("microphone", call, "onMicPermission");
+        // v30：直接以系统真实权限为准（不再只看 Capacitor 缓存状态）。
+        // 这样即使启动弹窗被拒，用户之后在设置里开了权限，点语音也能立刻用。
+        boolean systemGranted = false;
+        try {
+            systemGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+                    getContext(), Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        } catch (Exception ignored) {}
+        if (systemGranted) {
+            doRecognize(call);
             return;
         }
-        doRecognize(call);
+        // 没权限：再次申请（给拒绝过的用户二次授权机会）
+        // 回调方法带 @PermissionCallback，否则 launcher 找不到 -> reject
+        requestPermissionForAlias("microphone", call, "onMicPermission");
     }
 
     /** 录音权限申请结果回调（v29：必须 @PermissionCallback） */
