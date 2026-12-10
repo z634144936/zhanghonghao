@@ -28,36 +28,13 @@ for(const it of items){
   if(fs.existsSync(s)) copy(s,path.join(OUT,it));
 }
 
-/* ---- v26 关键修复：内联 Capacitor 原生桥 capacitor.js ----
-   之前 APK 里只有 cordova.js，没有 capacitor.js（CLI 未注入），
-   导致 window.Capacitor 不存在、原生插件（NativeVoice）JS 侧无法调用，
-   按住说话永远不生效。这里主动把 core 的 capacitor.js 内联到生成的
-   www/index.html 的 <head> 最前，确保 APK 一定有桥。
-   内联而非外链，规避 WebView 缓存旧文件的问题。 */
-try{
-  const bridgeSrc=path.join(ROOT,'node_modules','@capacitor','core','dist','capacitor.js');
-  const htmlPath=path.join(OUT,'index.html');
-  if(fs.existsSync(bridgeSrc) && fs.existsSync(htmlPath)){
-    let bridge=fs.readFileSync(bridgeSrc,'utf-8');
-    // 防止 JS 内容里的 </script> 提前闭合脚本标签
-    bridge=bridge.replace(/<\/script>/gi,'<\\/script>');
-    const snippet='<script>/*__CAPACITOR_NATIVE_BRIDGE__*/\n'+bridge+'\n</script>\n';
-    let html=fs.readFileSync(htmlPath,'utf-8');
-    if(html.indexOf('__CAPACITOR_NATIVE_BRIDGE__')<0){
-      if(/<head[^>]*>/i.test(html)){
-        html=html.replace(/<head[^>]*>/i,m=>m+'\n'+snippet);
-      }else{
-        html=snippet+html;
-      }
-      fs.writeFileSync(htmlPath,html,'utf-8');
-      console.log('capacitor.js 已内联到 www/index.html（'+bridge.length+' 字节）');
-    }else{
-      console.log('capacitor.js 已存在，跳过内联');
-    }
-  }else{
-    console.warn('未找到 capacitor.js 或 index.html，原生桥未注入！');
-  }
-}catch(e){
-  console.error('内联 capacitor.js 失败：',e.message);
-}
-console.log('www/ 已生成，用于 Capacitor 打包');
+/* ---- v27 关键修复：绝不内联浏览器版 capacitor.js ----
+   Capacitor 5 Android 的 WebViewLocalServer 会在响应 HTML 时，由 JSInjector
+   自动把完整原生桥注入到 <head> 之后：globalJS(window.Capacitor={...}) +
+   native-bridge.js(nativePromise/nativeCallback，win.Capacitor=cap) +
+   pluginJS(把每个插件方法挂到 window.Capacitor.Plugins.<插件Id>)。
+   v26 曾内联 @capacitor/core/dist/capacitor.js（浏览器 UMD 版），它依赖
+   window.androidBridge 且会覆盖 window.Capacitor，把原生注入的 nativeCallback
+   冲掉 → 所有插件（含 NativeVoice）调用失效 → 按住说话永远没反应。
+   所以这里明确不内联任何 capacitor.js，保持原生桥完整。 */
+console.log('www/ 已生成，使用 Capacitor 运行时自动注入的原生桥（不内联 capacitor.js）');

@@ -18,23 +18,30 @@ let provider='web';
 let _cachedNative=undefined; // undefined=未探测；null=无原生桥；对象=插件代理
 
 /* 从 Capacitor 原生桥惰性获取 NativeVoice 插件代理。
-   Capacitor 5 标准姿势：Capacitor.registerPlugin('NativeVoice')；
-   兼容 Capacitor.Plugins.NativeVoice 以及历史 window.NativeVoice。 */
+   v27 关键修正：Capacitor 5 Android 由 JSInjector 在 <head> 后自动注入完整桥，
+   其中 pluginJS 把每个原生插件方法直接挂到 window.Capacitor.Plugins.<Id>。
+   因此 [C.Plugins.NativeVoice] 就是原生插件本体（方法内部走 nativePromise），
+   必须优先使用它。绝不再内联浏览器版 capacitor.js（会覆盖原生桥）。 */
 function getNativePlugin(){
-  if(_cachedNative!==undefined) return _cachedNative;
+  if(_cachedNative!==undefined && _cachedNative!==null) return _cachedNative;
+  // _cachedNative===null 时允许重试：首次探测可能早于原生桥注入
   try{
     const C=global.Capacitor;
     let p=null;
     if(C){
-      // 只认原生环境，避免浏览器 WebView 误判
-      const isNative=(typeof C.isNativePlatform==='function'&&C.isNativePlatform())
-        || !!(global.androidBridge) // Capacitor Android 注入的原生桥
-        || (typeof C.getPlatform==='function'&&C.getPlatform()==='android');
-      if(isNative){
-        if(typeof C.registerPlugin==='function'){
-          try{ p=C.registerPlugin('NativeVoice'); }catch(e){ /* 可能已注册 */ }
-        }
-        if(!p && C.Plugins) p=C.Plugins.NativeVoice;
+      // 1) 首选原生注入的插件对象：它存在本身就证明原生桥+插件已就绪
+      if(C.Plugins && C.Plugins.NativeVoice &&
+         typeof C.Plugins.NativeVoice.recognize==='function'){
+        p=C.Plugins.NativeVoice;
+      }
+      // 2) 兜底：registerPlugin（某些打包方式下插件未预注入）
+      if(!p && typeof C.registerPlugin==='function'){
+        try{
+          const isNative=(typeof C.isNativePlatform==='function'&&C.isNativePlatform())
+            || !!(global.androidBridge)
+            || (typeof C.getPlatform==='function'&&C.getPlatform()==='android');
+          if(isNative) p=C.registerPlugin('NativeVoice');
+        }catch(e){ /* 忽略 */ }
       }
     }
     if(!p) p=global.NativeVoice||null; // 兼容历史直接注入
