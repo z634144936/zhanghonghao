@@ -88,36 +88,63 @@ function stopSpeak(){
   if('speechSynthesis' in window) window.speechSynthesis.cancel();
 }
 
-/* ASR 语音识别：返回与 Web Speech Recognition 兼容的对象（start/stop/onresult/onerror） */
+/* Web Speech API 识别器（浏览器/系统 WebView 自带，无需原生插件） */
+function makeWebRecognizer(lang,onResult,onError){
+  const SR=global.SpeechRecognition||global.webkitSpeechRecognition;
+  if(!SR) return null;
+  try{
+    const r=new SR();
+    r.lang=langMap[lang]||'zh-CN';
+    r.continuous=false; r.interimResults=false; r.maxAlternatives=1;
+    r.onresult=e=>onResult&&onResult(e);
+    r.onerror=e=>onError&&onError(e&&e.error||'web-asr-error');
+    return r;
+  }catch(e){ return null; }
+}
+
+/* ASR 语音识别：返回与 Web Speech Recognition 兼容的对象（start/stop/onresult/onerror）
+   v28 关键修复：国产 ROM 常无系统语音识别服务，原生 RecognizerIntent 会 reject
+   （表现为"没听清"）。这里在原生识别失败时自动降级到 Web Speech API，
+   不让一次失败就断掉整条语音链路。 */
 function createRecognizer(lang,onResult,onError){
   const nv=getNativePlugin();
   if(nv){
-    // 原生插件：一次识别，回调兼容
     let stopped=false;
+    let fellBack=false;
+    let webRec=null;
+    const startWeb=()=>{
+      if(fellBack||stopped) return;
+      fellBack=true;
+      webRec=makeWebRecognizer(lang,onResult,e=>{ if(!stopped&&onError) onError(e); });
+      if(webRec){ try{ webRec.start(); return; }catch(e){} }
+      // 原生、Web 都不可用 → 明确报错交给 app 层提示
+      if(!stopped&&onError) onError({error:'no-asr-available'});
+    };
     const rec={
       _id:null,
       start(){
-        stopped=false;
+        stopped=false; fellBack=false;
         nv.recognize({lang:langMap[lang]||'zh-CN'})
           .then(ret=>{
             // 插件 resolve({text})；兼容旧版直接 resolve 字符串
             const txt=(ret&&typeof ret==='object'&&ret.text)||(typeof ret==='string'?ret:'');
             if(!stopped&&onResult) onResult({results:[[{transcript:txt||''}]]});
           })
-          .catch(err=>{ if(!stopped&&onError) onError({error:String(err&&err.message||err)}); });
+          .catch(err=>{
+            if(stopped) return;
+            console.warn('[voice] native ASR failed, fallback to Web Speech',err);
+            startWeb();
+          });
       },
-      stop(){ stopped=true; if(typeof nv.stop==='function'){try{nv.stop();}catch(e){}} }
+      stop(){
+        stopped=true;
+        if(webRec){ try{ webRec.stop(); }catch(e){} }
+        if(typeof nv.stop==='function'){try{nv.stop();}catch(e){}}
+      }
     };
     return rec;
   }
-  const SR=global.SpeechRecognition||global.webkitSpeechRecognition;
-  if(!SR) return null;
-  const r=new SR();
-  r.lang=langMap[lang]||'zh-CN';
-  r.continuous=false; r.interimResults=false; r.maxAlternatives=1;
-  r.onresult=e=>onResult&&onResult(e);
-  r.onerror=e=>onError&&onError(e.error);
-  return r;
+  return makeWebRecognizer(lang,onResult,onError);
 }
 
 /* app.js 里 onresult 用的是 e.results[0][0].transcript；原生分支上面已包装成同结构 */

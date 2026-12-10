@@ -2,28 +2,42 @@ package com.nuansunwa.plugin;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
-import android.speech.tts.TextToSpeech;
+import android.Manifest;
+import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
 
 import java.util.ArrayList;
 import java.util.Locale;
 
 /**
- * 原生语音：TTS 用系统 TextToSpeech；ASR 用系统语音识别（RecognizerIntent）。
- * 关键：recognize() 用保存的 PluginCall，在 onActivityResult 里 resolve({text:...}) 直接返回结果，
- * 与 js/voice.js 的 Promise 接口匹配（旧版用 notifyListeners 导致 voice.js 永远拿不到文本）。
+ * 原生语音：TTS 用系统 TextToSpeech；ASR 优先用应用内 SpeechRecognizer（直接绑定
+ * 系统/厂商识别服务，国产 ROM 通常自带讯飞等引擎），失败再退回 RecognizerIntent。
+ *
+ * v28：旧版只用 RecognizerIntent（需要系统里有 App 注册该 Activity，国产机常没有，
+ * 表现为"没听清"）。SpeechRecognizer.createSpeechRecognizer 走 RecognitionService，
+ * 在国内 ROM 上可用性显著更高，且不弹系统界面。
  */
-@CapacitorPlugin(name = "NativeVoice", requestCodes = {1001})
+@CapacitorPlugin(
+    name = "NativeVoice",
+    requestCodes = {1001},
+    permissions = { @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO }) }
+)
 public class NativeVoice extends Plugin {
     private TextToSpeech tts;
     private PluginCall pendingCall;
+    private SpeechRecognizer speechRecognizer;
     private static final int REQ_SPEECH = 1001;
 
     @PluginMethod
@@ -48,7 +62,6 @@ public class NativeVoice extends Plugin {
                 tts.setLanguage(Locale.CHINA);
             }
             tts.setSpeechRate(rate);
-            // TextToSpeech 无 setVolume(float) 方法；音量用 speak 的 params Bundle 传入
             String utteranceId = "nsw" + System.currentTimeMillis();
             Bundle params = new Bundle();
             params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume);
@@ -64,13 +77,61 @@ public class NativeVoice extends Plugin {
     @PluginMethod
     public void stop(PluginCall call) {
         if (tts != null) tts.stop();
+        if (speechRecognizer != null) {
+            try { speechRecognizer.stopListening(); } catch (Exception ignored) {}
+        }
         JSObject ret = new JSObject();
         ret.put("ok", true);
         call.resolve(ret);
     }
 
+    /** 诊断：返回本设备可用的识别能力，便于前端选择/定位 */
+    @PluginMethod
+    public void checkAsr(PluginCall call) {
+        JSObject ret = new JSObject();
+        boolean recognizerService = SpeechRecognizer.isRecognitionAvailable(getContext());
+        ret.put("recognizerService", recognizerService);
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        PackageManager pm = getContext().getPackageManager();
+        boolean hasActivity = intent.resolveActivity(pm) != null;
+        ret.put("recognizerActivity", hasActivity);
+        call.resolve(ret);
+    }
+
     @PluginMethod
     public void recognize(PluginCall call) {
+        // 先确保录音权限（应用内 SpeechRecognizer 必须）
+        PermissionState micState = getPermissionState("microphone");
+        if (micState != PermissionState.GRANTED) {
+            if (micState == PermissionState.DENIED) {
+                call.reject("no-permission");
+                return;
+            }
+            requestPermissionForAlias("microphone", call, "onMicPermission");
+            return;
+        }
+        doRecognize(call);
+    }
+
+    /** 录音权限申请结果回调 */
+    private void onMicPermission(PluginCall call) {
+        PermissionState micState = getPermissionState("microphone");
+        if (micState == PermissionState.GRANTED) {
+            // 复用触发申请时的 call：Capacitor 会把原 call 传给回调
+            doRecognize(call);
+        } else {
+            call.reject("no-permission");
+        }
+    }
+
+    private void doRecognize(PluginCall call) {
+        // 优先：应用内 SpeechRecognizer（走 RecognitionService，国产 ROM 更可能自带）
+        boolean serviceOk = SpeechRecognizer.isRecognitionAvailable(getContext());
+        if (serviceOk) {
+            startInAppRecognize(call);
+            return;
+        }
+        // 兜底：系统 RecognizerIntent Activity
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
@@ -80,8 +141,51 @@ public class NativeVoice extends Plugin {
             getBridge().getActivity().startActivityForResult(intent, REQ_SPEECH);
         } catch (Exception e) {
             pendingCall = null;
-            call.reject("语音识别不可用");
+            call.reject("no-asr-service");
         }
+    }
+
+    private void startInAppRecognize(PluginCall call) {
+        final PluginCall activeCall = call;
+        getBridge().getActivity().runOnUiThread(() -> {
+            try {
+                if (speechRecognizer != null) {
+                    try { speechRecognizer.destroy(); } catch (Exception ignored) {}
+                }
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
+                speechRecognizer.setRecognitionListener(new RecognitionListener() {
+                    private boolean done = false;
+                    private void finish(String text) {
+                        if (done) return;
+                        done = true;
+                        JSObject ret = new JSObject();
+                        ret.put("text", text == null ? "" : text);
+                        activeCall.resolve(ret);
+                    }
+                    @Override public void onReadyForSpeech(Bundle params) {}
+                    @Override public void onBeginningOfSpeech() {}
+                    @Override public void onRmsChanged(float rmsdB) {}
+                    @Override public void onBufferReceived(byte[] buffer) {}
+                    @Override public void onEndOfSpeech() {}
+                    @Override public void onError(int error) {
+                        finish("");
+                    }
+                    @Override public void onResults(Bundle results) {
+                        ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        finish(matches != null && !matches.isEmpty() ? matches.get(0) : "");
+                    }
+                    @Override public void onPartialResults(Bundle partialResults) {}
+                    @Override public void onEvent(int eventType, Bundle params) {}
+                });
+                Intent recIntent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                recIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                recIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
+                recIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                speechRecognizer.startListening(recIntent);
+            } catch (Exception e) {
+                call.reject("asr-start-failed: " + e.getMessage());
+            }
+        });
     }
 
     @Override
@@ -108,6 +212,7 @@ public class NativeVoice extends Plugin {
     @Override
     protected void handleOnDestroy() {
         if (tts != null) { tts.stop(); tts.shutdown(); tts = null; }
+        if (speechRecognizer != null) { try { speechRecognizer.destroy(); } catch (Exception ignored) {} speechRecognizer = null; }
         super.handleOnDestroy();
     }
 }
