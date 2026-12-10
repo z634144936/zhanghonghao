@@ -810,7 +810,7 @@ function startElderVoice(){
   const onDone=()=>{ panel.classList.add('hidden'); setListening(false); if(mic) mic.classList.remove('recording'); if(hint) hint.textContent='皓皓在认真听您说…'; };
   recognizer=NuwaAPI.createRecognizer(S.currentLang,
     txt=>{ onDone(); if(txt&&txt.trim()){ sendChat(txt.trim(),{image:pendingPhoto}); clearPhoto(); } else if(pendingPhoto){ sendChat('请看看这张照片，告诉我是什么。',{image:pendingPhoto}); clearPhoto(); } else showQuickFallback(); },
-    err=>{ onDone(); const em=(err&&err.error)||'unknown'; console.warn('[ASR]',em); toast('语音暂时用不了（'+em+'），请点"打字"输入～'); showQuickFallback(); }
+    err=>{ onDone(); const em=(typeof err==='string'?err:(err&&(err.error||err.message)))||'unknown'; console.warn('[ASR]',em); toast('语音暂时用不了（'+em+'），请点"打字"输入～'); showQuickFallback(); }
   );
   if(recognizer){
     try{ recognizer.start(); }

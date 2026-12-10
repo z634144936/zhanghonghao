@@ -17,17 +17,23 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import java.util.ArrayList;
 import java.util.Locale;
 
 /**
- * 原生语音：TTS 用系统 TextToSpeech；ASR 优先用应用内 SpeechRecognizer（直接绑定
- * 系统/厂商识别服务，国产 ROM 通常自带讯飞等引擎），失败再退回 RecognizerIntent。
+ * 原生语音：TTS 用系统 TextToSpeech；ASR 走应用内 SpeechRecognizer / RecognizerIntent。
  *
- * v28：旧版只用 RecognizerIntent（需要系统里有 App 注册该 Activity，国产机常没有，
- * 表现为"没听清"）。SpeechRecognizer.createSpeechRecognizer 走 RecognitionService，
- * 在国内 ROM 上可用性显著更高，且不弹系统界面。
+ * v29 关键修复（前几版一直失败的真正原因）：
+ * 1) 旧版 onMicPermission 没有 @PermissionCallback 注解 —— Capacitor 5 的权限申请
+ *    回调必须用该注解注册 launcher，否则 requestPermissionForAlias 找不到 launcher，
+ *    直接 call.reject，导致 recognize 一进来就失败（表现为 "unknown"）。
+ * 2) 旧版 startInAppRecognize.onError 里 finish("") resolve 空文本 —— JS 侧当成"成功但空"，
+ *    不会触发 catch/fallback，错误被吞。改为 reject 带真实错误码。
+ * 3) Manifest 增加 <queries> 声明（Android 11+/targetSdk33 包可见性）—— 否则
+ *    SpeechRecognizer.isRecognitionAvailable()/RecognizerIntent 找不到系统识别服务。
+ *    这是"QQ/微信语音能用（它们用自己云端ASR），但本 App 找不到系统服务"的根因。
  */
 @CapacitorPlugin(
     name = "NativeVoice",
@@ -46,9 +52,12 @@ public class NativeVoice extends Plugin {
         float rate = call.getFloat("rate", 1.0f);
         float volume = call.getFloat("volume", 1.0f);
         if (tts == null) {
+            final String fText = text;
+            final float fRate = rate;
+            final float fVol = volume;
             tts = new TextToSpeech(getContext(), status -> {
-                if (status == TextToSpeech.SUCCESS) doSpeak(text, rate, volume, call);
-                else call.reject("TTS 初始化失败");
+                if (status == TextToSpeech.SUCCESS) doSpeak(fText, fRate, fVol, call);
+                else call.reject("tts-init-failed");
             });
         } else {
             doSpeak(text, rate, volume, call);
@@ -70,7 +79,7 @@ public class NativeVoice extends Plugin {
             ret.put("ok", true);
             call.resolve(ret);
         } catch (Exception e) {
-            call.reject("朗读失败: " + e.getMessage());
+            call.reject("tts-failed: " + e.getMessage());
         }
     }
 
@@ -95,29 +104,30 @@ public class NativeVoice extends Plugin {
         PackageManager pm = getContext().getPackageManager();
         boolean hasActivity = intent.resolveActivity(pm) != null;
         ret.put("recognizerActivity", hasActivity);
+        ret.put("micGranted", getPermissionState("microphone") == PermissionState.GRANTED);
         call.resolve(ret);
     }
 
     @PluginMethod
     public void recognize(PluginCall call) {
-        // 先确保录音权限（应用内 SpeechRecognizer 必须）
         PermissionState micState = getPermissionState("microphone");
         if (micState != PermissionState.GRANTED) {
             if (micState == PermissionState.DENIED) {
                 call.reject("no-permission");
                 return;
             }
+            // v29 关键：回调方法必须带 @PermissionCallback，否则 launcher 找不到 -> reject
             requestPermissionForAlias("microphone", call, "onMicPermission");
             return;
         }
         doRecognize(call);
     }
 
-    /** 录音权限申请结果回调 */
+    /** 录音权限申请结果回调（v29：必须 @PermissionCallback） */
+    @PermissionCallback
     private void onMicPermission(PluginCall call) {
         PermissionState micState = getPermissionState("microphone");
         if (micState == PermissionState.GRANTED) {
-            // 复用触发申请时的 call：Capacitor 会把原 call 传给回调
             doRecognize(call);
         } else {
             call.reject("no-permission");
@@ -125,18 +135,23 @@ public class NativeVoice extends Plugin {
     }
 
     private void doRecognize(PluginCall call) {
-        // 优先：应用内 SpeechRecognizer（走 RecognitionService，国产 ROM 更可能自带）
-        boolean serviceOk = SpeechRecognizer.isRecognitionAvailable(getContext());
+        // 优先：应用内 SpeechRecognizer（走 RecognitionService）
+        boolean serviceOk = false;
+        try { serviceOk = SpeechRecognizer.isRecognitionAvailable(getContext()); } catch (Exception ignored) {}
         if (serviceOk) {
             startInAppRecognize(call);
             return;
         }
-        // 兜底：系统 RecognizerIntent Activity
+        // 兜底：系统 RecognizerIntent Activity（先确认有 Activity 能处理，避免直接抛异常）
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
         intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "皓皓在听您说…");
         try {
+            if (intent.resolveActivity(getContext().getPackageManager()) == null) {
+                call.reject("no-asr-service");
+                return;
+            }
             pendingCall = call;
             getBridge().getActivity().startActivityForResult(intent, REQ_SPEECH);
         } catch (Exception e) {
@@ -153,6 +168,10 @@ public class NativeVoice extends Plugin {
                     try { speechRecognizer.destroy(); } catch (Exception ignored) {}
                 }
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
+                if (speechRecognizer == null) {
+                    activeCall.reject("asr-create-failed");
+                    return;
+                }
                 speechRecognizer.setRecognitionListener(new RecognitionListener() {
                     private boolean done = false;
                     private void finish(String text) {
@@ -162,13 +181,30 @@ public class NativeVoice extends Plugin {
                         ret.put("text", text == null ? "" : text);
                         activeCall.resolve(ret);
                     }
+                    private void fail(String code) {
+                        if (done) return;
+                        done = true;
+                        activeCall.reject(code);
+                    }
                     @Override public void onReadyForSpeech(Bundle params) {}
                     @Override public void onBeginningOfSpeech() {}
                     @Override public void onRmsChanged(float rmsdB) {}
                     @Override public void onBufferReceived(byte[] buffer) {}
                     @Override public void onEndOfSpeech() {}
                     @Override public void onError(int error) {
-                        finish("");
+                        // v29 关键：带真实错误码 reject，让 JS 兜底链能捕获并显示
+                        String code;
+                        switch (error) {
+                            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: code = "no-permission"; break;
+                            case SpeechRecognizer.ERROR_NO_MATCH: code = "no-match"; break;
+                            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: code = "timeout"; break;
+                            case SpeechRecognizer.ERROR_NETWORK:
+                            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: code = "network"; break;
+                            case SpeechRecognizer.ERROR_CLIENT: code = "asr-client"; break;
+                            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: code = "asr-busy"; break;
+                            default: code = "asr-error-" + error;
+                        }
+                        fail(code);
                     }
                     @Override public void onResults(Bundle results) {
                         ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
@@ -183,7 +219,7 @@ public class NativeVoice extends Plugin {
                 recIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
                 speechRecognizer.startListening(recIntent);
             } catch (Exception e) {
-                call.reject("asr-start-failed: " + e.getMessage());
+                activeCall.reject("asr-start-failed: " + e.getMessage());
             }
         });
     }

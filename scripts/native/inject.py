@@ -53,10 +53,26 @@ def main():
     if 'android.permission.RECORD_AUDIO' not in s:
         s = s.replace('</manifest>',
                       '    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n</manifest>')
+    # v29 关键：Android 11+ (targetSdk33) 包可见性限制。不加 <queries>，系统会判定本 App
+    # "看不到"语音识别服务 —— SpeechRecognizer.isRecognitionAvailable() 返回 false、
+    # RecognizerIntent.resolveActivity() 返回 null，导致语音识别彻底不可用。
+    # 这正是"QQ/微信语音能用（自家用云端ASR），但本 App 找不到系统识别服务"的根因。
+    if '<queries>' not in s:
+        queries = (
+            '    <queries>\n'
+            '        <intent>\n'
+            '            <action android:name="android.speech.RecognitionService" />\n'
+            '        </intent>\n'
+            '        <intent>\n'
+            '            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />\n'
+            '        </intent>\n'
+            '    </queries>\n'
+        )
+        s = s.replace('</manifest>', queries + '</manifest>')
     with open(p, 'w', encoding='utf-8') as f:
         f.write(s)
-    print('Manifest patched: adjustResize=%s RECORD_AUDIO=%s' %
-          ('adjustResize' in s, 'RECORD_AUDIO' in s))
+    print('Manifest patched: adjustResize=%s RECORD_AUDIO=%s queries=%s' %
+          ('adjustResize' in s, 'RECORD_AUDIO' in s, '<queries>' in s))
 
 if __name__ == '__main__':
     main()

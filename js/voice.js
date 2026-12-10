@@ -97,7 +97,8 @@ function makeWebRecognizer(lang,onResult,onError){
     r.lang=langMap[lang]||'zh-CN';
     r.continuous=false; r.interimResults=false; r.maxAlternatives=1;
     r.onresult=e=>onResult&&onResult(e);
-    r.onerror=e=>onError&&onError(e&&e.error||'web-asr-error');
+    // v29：统一传 {error:string} 对象，避免 app 层按对象取值时得到 unknown
+    r.onerror=e=>onError&&onError({error:(e&&e.error)||'web-asr-error'});
     return r;
   }catch(e){ return null; }
 }
@@ -112,18 +113,22 @@ function createRecognizer(lang,onResult,onError){
     let stopped=false;
     let fellBack=false;
     let webRec=null;
+    let nativeErr=''; // v29：保存原生真实错误码，兜底失败时一并上报
+    const normErr=e=>(typeof e==='string'?e:((e&&(e.error||e.message))||''));
     const startWeb=()=>{
       if(fellBack||stopped) return;
       fellBack=true;
-      webRec=makeWebRecognizer(lang,onResult,e=>{ if(!stopped&&onError) onError(e); });
+      webRec=makeWebRecognizer(lang,onResult,e=>{
+        if(!stopped&&onError) onError({error:normErr(e)||('web-fail'+(nativeErr?'/'+nativeErr:''))});
+      });
       if(webRec){ try{ webRec.start(); return; }catch(e){} }
-      // 原生、Web 都不可用 → 明确报错交给 app 层提示
-      if(!stopped&&onError) onError({error:'no-asr-available'});
+      // 原生、Web 都不可用 → 带原生错误码明确上报
+      if(!stopped&&onError) onError({error:'no-asr-available'+(nativeErr?'/'+nativeErr:'')});
     };
     const rec={
       _id:null,
       start(){
-        stopped=false; fellBack=false;
+        stopped=false; fellBack=false; nativeErr='';
         nv.recognize({lang:langMap[lang]||'zh-CN'})
           .then(ret=>{
             // 插件 resolve({text})；兼容旧版直接 resolve 字符串
@@ -132,7 +137,13 @@ function createRecognizer(lang,onResult,onError){
           })
           .catch(err=>{
             if(stopped) return;
-            console.warn('[voice] native ASR failed, fallback to Web Speech',err);
+            nativeErr=normErr(err);
+            console.warn('[voice] native ASR failed, fallback to Web Speech',nativeErr);
+            // 原生明确报"无权限"时，Web 兜底也必然失败，直接上报，避免绕圈
+            if(/no-permission/.test(nativeErr)){
+              if(!stopped&&onError) onError({error:nativeErr});
+              return;
+            }
             startWeb();
           });
       },
