@@ -803,19 +803,25 @@ function startElderVoice(){
   const mic=$('#mic-btn'); if(mic) mic.classList.add('recording');
   NuwaAPI.stopSpeak();
   setListening(true); // 录音中 -> 聆听循环
-  const onDone=()=>{ panel.classList.add('hidden'); setListening(false); if(mic) mic.classList.remove('recording'); };
+  // v26 诊断：显示当前识别通道，方便定位原生桥是否就绪
+  const isNativeVoice=window.Voice&&typeof Voice.currentProvider==='function'&&Voice.currentProvider()==='native';
+  const hint=panel.querySelector('span');
+  if(hint) hint.textContent=(isNativeVoice?'🎙 原生识别已就绪':'⏳ 正在准备语音识别')+'…';
+  const onDone=()=>{ panel.classList.add('hidden'); setListening(false); if(mic) mic.classList.remove('recording'); if(hint) hint.textContent='皓皓在认真听您说…'; };
   recognizer=NuwaAPI.createRecognizer(S.currentLang,
     txt=>{ onDone(); if(txt&&txt.trim()){ sendChat(txt.trim(),{image:pendingPhoto}); clearPhoto(); } else if(pendingPhoto){ sendChat('请看看这张照片，告诉我是什么。',{image:pendingPhoto}); clearPhoto(); } else showQuickFallback(); },
-    err=>{ onDone(); console.warn('[ASR]',err); showQuickFallback(); }
+    err=>{ onDone(); console.warn('[ASR]',err); toast('没听清，您再试一次或直接打字～'); showQuickFallback(); }
   );
   if(recognizer){
     try{ recognizer.start(); }
-    catch(e){ onDone(); showQuickFallback(); }
+    catch(e){ onDone(); toast('语音启动失败，请直接打字～'); showQuickFallback(); }
     // v25：系统识别界面由用户点"完成"结束；这里只做 20 秒兜底收起（不打断已发出的识别）
     setTimeout(()=>{ onDone(); },20000);
   }else{
-    // 浏览器不支持语音识别 → 模拟降级
-    setTimeout(()=>{ onDone(); showQuickFallback(); },1200);
+    // v26：没有任何识别通道（原生桥+浏览器 API 都不可用）→ 明确提示，不再假装降级
+    onDone();
+    toast('这个手机暂时不支持语音，请点"打字"输入～');
+    showQuickFallback();
   }
 }
 // v25：按住说话——pointerdown 立即响应（真机长按不触发 click 的问题由此根治），click 兜底桌面

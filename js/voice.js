@@ -4,7 +4,10 @@
    统一 TTS(朗读) / ASR(识别) 接口，支持多 provider：
    - 'web'       ：浏览器原生 Web Speech API（H5/PWA 默认）
    - 'native'    ：Capacitor 原生插件（APK 里识别率/音色更好），
-                   通过 window.NativeVoice 桥接，插件就绪后自动启用。
+                   通过 Capacitor 原生桥拿到 NativeVoice 插件代理。
+   v26 关键修复：旧版依赖 window.NativeVoice，但 Capacitor 插件
+   永远不会自动挂到 window；必须从 Capacitor.registerPlugin /
+   Capacitor.Plugins 惰性获取代理，否则真机上语音永远不可用。
    App 层只调 Voice.speak() / Voice.createRecognizer()，不感知底层。
    ============================================================ */
 (function(global){
@@ -12,22 +15,48 @@
 
 const langMap={'zh-cn':'zh-CN','zh-sc':'zh-CN'};
 let provider='web';
+let _cachedNative=undefined; // undefined=未探测；null=无原生桥；对象=插件代理
 
-/* Capacitor 原生桥接是否就绪（由原生插件注入 window.NativeVoice） */
-function nativeReady(){
-  return !!(global.NativeVoice &&
-    typeof global.NativeVoice.speak==='function' &&
-    typeof global.NativeVoice.recognize==='function');
+/* 从 Capacitor 原生桥惰性获取 NativeVoice 插件代理。
+   Capacitor 5 标准姿势：Capacitor.registerPlugin('NativeVoice')；
+   兼容 Capacitor.Plugins.NativeVoice 以及历史 window.NativeVoice。 */
+function getNativePlugin(){
+  if(_cachedNative!==undefined) return _cachedNative;
+  try{
+    const C=global.Capacitor;
+    let p=null;
+    if(C){
+      // 只认原生环境，避免浏览器 WebView 误判
+      const isNative=(typeof C.isNativePlatform==='function'&&C.isNativePlatform())
+        || !!(global.androidBridge) // Capacitor Android 注入的原生桥
+        || (typeof C.getPlatform==='function'&&C.getPlatform()==='android');
+      if(isNative){
+        if(typeof C.registerPlugin==='function'){
+          try{ p=C.registerPlugin('NativeVoice'); }catch(e){ /* 可能已注册 */ }
+        }
+        if(!p && C.Plugins) p=C.Plugins.NativeVoice;
+      }
+    }
+    if(!p) p=global.NativeVoice||null; // 兼容历史直接注入
+    _cachedNative=(p && typeof p.speak==='function' && typeof p.recognize==='function')?p:null;
+  }catch(e){
+    _cachedNative=null;
+  }
+  return _cachedNative;
 }
+
+/* Capacitor 原生桥接是否就绪 */
+function nativeReady(){ return !!getNativePlugin(); }
 function currentProvider(){ return nativeReady()?'native':provider; }
 function setProvider(p){ if(['web','native'].indexOf(p)>=0) provider=p; }
 
 /* TTS 朗读：返回 Promise<boolean> */
 async function speak(text,opts){
   opts=opts||{};
-  if(nativeReady()){
+  const nv=getNativePlugin();
+  if(nv){
     try{
-      await global.NativeVoice.speak({
+      await nv.speak({
         text:String(text), lang:langMap[opts.lang||'zh-cn']||'zh-CN',
         rate:opts.speed===1?0.72:(opts.speed===2?1.0:0.85),
         volume:(opts.volume??70)/100
@@ -47,20 +76,22 @@ async function speak(text,opts){
   return new Promise(res=>{ u.onend=()=>res(true); u.onerror=()=>res(false); window.speechSynthesis.speak(u); });
 }
 function stopSpeak(){
-  if(nativeReady()&&typeof global.NativeVoice.stop==='function'){ try{ global.NativeVoice.stop(); }catch(e){} }
+  const nv=getNativePlugin();
+  if(nv&&typeof nv.stop==='function'){ try{ nv.stop(); }catch(e){} }
   if('speechSynthesis' in window) window.speechSynthesis.cancel();
 }
 
 /* ASR 语音识别：返回与 Web Speech Recognition 兼容的对象（start/stop/onresult/onerror） */
 function createRecognizer(lang,onResult,onError){
-  if(nativeReady()){
+  const nv=getNativePlugin();
+  if(nv){
     // 原生插件：一次识别，回调兼容
     let stopped=false;
     const rec={
       _id:null,
       start(){
         stopped=false;
-        global.NativeVoice.recognize({lang:langMap[lang]||'zh-CN'})
+        nv.recognize({lang:langMap[lang]||'zh-CN'})
           .then(ret=>{
             // 插件 resolve({text})；兼容旧版直接 resolve 字符串
             const txt=(ret&&typeof ret==='object'&&ret.text)||(typeof ret==='string'?ret:'');
@@ -68,7 +99,7 @@ function createRecognizer(lang,onResult,onError){
           })
           .catch(err=>{ if(!stopped&&onError) onError({error:String(err&&err.message||err)}); });
       },
-      stop(){ stopped=true; if(typeof global.NativeVoice.stop==='function'){try{global.NativeVoice.stop();}catch(e){}} }
+      stop(){ stopped=true; if(typeof nv.stop==='function'){try{nv.stop();}catch(e){}} }
     };
     return rec;
   }
@@ -83,5 +114,5 @@ function createRecognizer(lang,onResult,onError){
 }
 
 /* app.js 里 onresult 用的是 e.results[0][0].transcript；原生分支上面已包装成同结构 */
-global.Voice={speak,stopSpeak,createRecognizer,currentProvider,setProvider,nativeReady};
+global.Voice={speak,stopSpeak,createRecognizer,currentProvider,setProvider,nativeReady,getNativePlugin};
 })(window);
