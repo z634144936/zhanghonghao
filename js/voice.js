@@ -18,33 +18,43 @@ let provider='web';
 let _cachedNative=undefined; // undefined=未探测；null=无原生桥；对象=插件代理
 
 /* 从 Capacitor 原生桥惰性获取 NativeVoice 插件代理。
-   v27 关键修正：Capacitor 5 Android 由 JSInjector 在 <head> 后自动注入完整桥，
-   其中 pluginJS 把每个原生插件方法直接挂到 window.Capacitor.Plugins.<Id>。
-   因此 [C.Plugins.NativeVoice] 就是原生插件本体（方法内部走 nativePromise），
-   必须优先使用它。绝不再内联浏览器版 capacitor.js（会覆盖原生桥）。 */
+   v31 终局修复：不再依赖 Capacitor.Plugins.NativeVoice 这个"注入对象"（真机上可能
+   未注入），而是用 Capacitor 原生桥最底层的 nativePromise 直接按插件名/方法名调用。
+   只要原生桥存在（nativePromise 一定在），就能调到 NativeVoice，绕过所有注入时序问题。
+   nativePromise 是 native-bridge.js 无条件定义的核心 API，比注入对象可靠得多。 */
+function _directPlugin(C){
+  // 用 nativePromise 直调，构造与插件代理等价的对象；不依赖 Plugins 注入
+  if(!C || typeof C.nativePromise!=='function') return null;
+  const isNative=(typeof C.isNativePlatform==='function'&&C.isNativePlatform())
+    || !!(global.androidBridge)
+    || (typeof C.getPlatform==='function'&&C.getPlatform()==='android')
+    || true; // nativePromise 存在本身就意味着原生桥已注入
+  if(!isNative) return null;
+  const call=(m,o)=>C.nativePromise('NativeVoice',m,o||{});
+  return {
+    speak:o=>call('speak',o),
+    recognize:o=>call('recognize',o),
+    stop:o=>call('stop',o),
+    checkAsr:o=>call('checkAsr',o)
+  };
+}
 function getNativePlugin(){
   if(_cachedNative!==undefined && _cachedNative!==null) return _cachedNative;
-  // _cachedNative===null 时允许重试：首次探测可能早于原生桥注入
   try{
     const C=global.Capacitor;
     let p=null;
-    if(C){
-      // 1) 首选原生注入的插件对象：它存在本身就证明原生桥+插件已就绪
-      if(C.Plugins && C.Plugins.NativeVoice &&
-         typeof C.Plugins.NativeVoice.recognize==='function'){
-        p=C.Plugins.NativeVoice;
-      }
-      // 2) 兜底：registerPlugin（某些打包方式下插件未预注入）
-      if(!p && typeof C.registerPlugin==='function'){
-        try{
-          const isNative=(typeof C.isNativePlatform==='function'&&C.isNativePlatform())
-            || !!(global.androidBridge)
-            || (typeof C.getPlatform==='function'&&C.getPlatform()==='android');
-          if(isNative) p=C.registerPlugin('NativeVoice');
-        }catch(e){ /* 忽略 */ }
-      }
+    // 1) 首选：nativePromise 直调（最底层，最可靠，不依赖注入对象）
+    p=_directPlugin(C);
+    // 2) 次选：原生注入的插件对象
+    if(!p && C && C.Plugins && C.Plugins.NativeVoice &&
+       typeof C.Plugins.NativeVoice.recognize==='function'){
+      p=C.Plugins.NativeVoice;
     }
-    if(!p) p=global.NativeVoice||null; // 兼容历史直接注入
+    // 3) registerPlugin 兜底
+    if(!p && C && typeof C.registerPlugin==='function'){
+      try{ p=C.registerPlugin('NativeVoice'); }catch(e){}
+    }
+    if(!p) p=global.NativeVoice||null;
     _cachedNative=(p && typeof p.speak==='function' && typeof p.recognize==='function')?p:null;
   }catch(e){
     _cachedNative=null;
@@ -110,51 +120,51 @@ function makeWebRecognizer(lang,onResult,onError){
 function createRecognizer(lang,onResult,onError){
   const nv=getNativePlugin();
   if(nv){
+    // v31：原生通道可用就只走原生，真实错误码直接上报，绝不再用 Web Speech 覆盖真相。
+    // （前六版正是"原生失败→降级Web Speech→not-allowed"把真实原因藏了起来。）
     let stopped=false;
-    let fellBack=false;
-    let webRec=null;
-    let nativeErr=''; // v29：保存原生真实错误码，兜底失败时一并上报
-    const normErr=e=>(typeof e==='string'?e:((e&&(e.error||e.message))||''));
-    const startWeb=()=>{
-      if(fellBack||stopped) return;
-      fellBack=true;
-      webRec=makeWebRecognizer(lang,onResult,e=>{
-        if(!stopped&&onError) onError({error:normErr(e)||('web-fail'+(nativeErr?'/'+nativeErr:''))});
-      });
-      if(webRec){ try{ webRec.start(); return; }catch(e){} }
-      // 原生、Web 都不可用 → 带原生错误码明确上报
-      if(!stopped&&onError) onError({error:'no-asr-available'+(nativeErr?'/'+nativeErr:'')});
-    };
+    const normErr=e=>(typeof e==='string'?e:((e&&(e.error||e.message))||'native-asr-fail'));
     const rec={
       _id:null,
       start(){
-        stopped=false; fellBack=false; nativeErr='';
-        nv.recognize({lang:langMap[lang]||'zh-CN'})
-          .then(ret=>{
-            // 插件 resolve({text})；兼容旧版直接 resolve 字符串
-            const txt=(ret&&typeof ret==='object'&&ret.text)||(typeof ret==='string'?ret:'');
-            if(!stopped&&onResult) onResult({results:[[{transcript:txt||''}]]});
-          })
-          .catch(err=>{
-            if(stopped) return;
-            nativeErr=normErr(err);
-            console.warn('[voice] native ASR failed, fallback to Web Speech',nativeErr);
-            // 原生明确报"无权限"时，Web 兜底也必然失败，直接上报，避免绕圈
-            if(/no-permission/.test(nativeErr)){
-              if(!stopped&&onError) onError({error:nativeErr});
-              return;
-            }
-            startWeb();
-          });
+        stopped=false;
+        let settled=false;
+        // 12 秒无结果兜底：给出明确超时，避免一直转圈
+        const guard=setTimeout(()=>{
+          if(settled||stopped) return;
+          settled=true;
+          if(onError) onError({error:'native-timeout'});
+        },12000);
+        try{
+          nv.recognize({lang:langMap[lang]||'zh-CN'})
+            .then(ret=>{
+              if(stopped) return;
+              settled=true; clearTimeout(guard);
+              // 插件 resolve({text})；兼容旧版直接 resolve 字符串
+              const txt=(ret&&typeof ret==='object'&&ret.text)||(typeof ret==='string'?ret:'');
+              if(txt&&txt.trim()){ if(onResult) onResult({results:[[{transcript:txt}]]}); }
+              else if(onError) onError({error:'native-empty'});
+            })
+            .catch(err=>{
+              if(stopped) return;
+              settled=true; clearTimeout(guard);
+              const em=normErr(err);
+              console.warn('[voice] native ASR error',em);
+              if(onError) onError({error:em}); // 真实码透传，不再降级 Web Speech
+            });
+        }catch(e){
+          settled=true; clearTimeout(guard);
+          if(onError) onError({error:'native-call-failed'});
+        }
       },
       stop(){
         stopped=true;
-        if(webRec){ try{ webRec.stop(); }catch(e){} }
         if(typeof nv.stop==='function'){try{nv.stop();}catch(e){}}
       }
     };
     return rec;
   }
+  // 无原生桥（纯 H5 站点）才用 Web Speech
   return makeWebRecognizer(lang,onResult,onError);
 }
 

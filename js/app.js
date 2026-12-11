@@ -814,11 +814,24 @@ function startElderVoice(){
       onDone();
       const em=(typeof err==='string'?err:(err&&(err.error||err.message)))||'unknown';
       console.warn('[ASR]',em);
-      // v30：权限类错误给明确引导；App 一启动已主动申请，这里处理被手动拒绝的情况
-      if(/not-allowed|no-permission|permission/i.test(em)){
-        toast('请在弹窗点"允许"麦克风权限，或到手机设置→应用→暖孙娃→权限里开启录音～');
+      // v31：用弹窗显示真实诊断码（停留久、可截图），不再用固定文案掩盖真相
+      const nv=window.Voice&&typeof Voice.getNativePlugin==='function'?Voice.getNativePlugin():null;
+      const diag=[
+        '错误码：'+em,
+        '原生桥：'+(window.Capacitor&&typeof window.Capacitor.nativePromise==='function'?'已连接':'未连接'),
+        '原生插件：'+(nv?'已就绪':'未就绪'),
+        '录音权限：'+(navigator.permissions&&navigator.permissions.query?'查询中':'未知')
+      ].join('\n');
+      const perm=/not-allowed|no-permission|permission/i.test(em);
+      if(typeof modal==='function'){
+        modal({
+          icon:'🎤',
+          title:perm?'需要麦克风权限':'语音暂时用不了',
+          text:'诊断信息（请把这段文字发给我）：\n'+diag+'\n\n'+(perm?'请到 手机设置→应用→暖孙娃→权限→麦克风→允许，然后完全退出App重新打开。':'可以点"打字"输入替代。'),
+          buttons:[{label:'知道了',cls:'primary',action:null}]
+        });
       }else{
-        toast('语音暂时用不了（'+em+'），请点"打字"输入～');
+        toast('语音诊断：'+em);
       }
       showQuickFallback();
     }

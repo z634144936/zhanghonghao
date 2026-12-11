@@ -54,6 +54,19 @@ def main():
         '            }\n' +
         '        } catch (Exception ignored) {}\n' +
         '    }\n' +
+        '    // v31: 从系统设置开启权限后直接切回 App（不重启）时，在 onResume 重新检测。\n' +
+        '    // 用户此前"权限开了但没重启直接切回去"，App 内缓存状态没刷新。\n' +
+        '    @Override\n' +
+        '    protected void onResume() {\n' +
+        '        super.onResume();\n' +
+        '        try {\n' +
+        '            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)\n' +
+        '                    != PackageManager.PERMISSION_GRANTED) {\n' +
+        '                ActivityCompat.requestPermissions(this,\n' +
+        '                        new String[]{Manifest.permission.RECORD_AUDIO}, MIC_PERM_REQ);\n' +
+        '            }\n' +
+        '        } catch (Exception ignored) {}\n' +
+        '    }\n' +
         '}\n'
     )
     with open(main, 'w', encoding='utf-8') as f:
