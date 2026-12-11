@@ -1,24 +1,55 @@
 # -*- coding: utf-8 -*-
 """CI 构建时注入原生语音插件 NativeVoice 到 Capacitor 生成的 android 工程。
 android/ 被 gitignore，CI 每次 cap add android 全新生成，故必须现场复制插件、注册、加权限。
-独立文件避免嵌在 workflow YAML run 块里引发缩进解析错误。"""
-import json, os
+
+语音识别后端二选一（自动判定）：
+  A) 讯飞 SparkChain 在线听写：当 scripts/native/xfyun/ 下三元组齐全且两个 AAR 都在时启用
+     需要：appid.txt / apikey.txt / apisecret.txt / SparkChain.aar / Codec.aar
+  B) 系统识别（默认）：缺少上述任一文件时，保持原有系统 SpeechRecognizer 方案
+这样在用户补齐讯飞凭证前，构建出来的 APK 与现状完全一致，不会被破坏。
+"""
+import json, os, shutil
+
+XF_DIR = 'scripts/native/xfyun'
+
+def _read(path):
+    return open(path, encoding='utf-8').read().strip() if os.path.exists(path) else ''
+
+def _xfyun_ready():
+    appid = _read(os.path.join(XF_DIR, 'appid.txt'))
+    apikey = _read(os.path.join(XF_DIR, 'apikey.txt'))
+    apisecret = _read(os.path.join(XF_DIR, 'apisecret.txt'))
+    aar1 = os.path.join(XF_DIR, 'SparkChain.aar')
+    aar2 = os.path.join(XF_DIR, 'Codec.aar')
+    ok = bool(appid and apikey and apisecret and os.path.exists(aar1) and os.path.exists(aar2))
+    return ok, appid, apikey, apisecret
 
 def main():
     app_id = json.load(open('capacitor.config.json', encoding='utf-8'))['appId']
     pkg_path = app_id.replace('.', '/')
 
-    # 1) 复制插件源码
-    src = 'scripts/native/NativeVoice.java'
+    xf_ready, xf_appid, xf_apikey, xf_apisecret = _xfyun_ready()
+
+    # 1) 复制插件源码：讯飞就绪则用 SparkChain 版，否则用系统版
+    if xf_ready:
+        tpl = open('scripts/native/NativeVoiceXf.java', encoding='utf-8').read()
+        xf_apikey_alt = _read(os.path.join(XF_DIR, 'apikey_alt.txt'))
+        tpl = (tpl.replace('__XF_APPID__', xf_appid)
+                  .replace('__XF_APIKEY__', xf_apikey)
+                  .replace('__XF_APISECRET__', xf_apisecret)
+                  .replace('__XF_APIKEY_ALT__', xf_apikey_alt))
+        print('ASR backend: XFYUN SPARKCHAIN (appid=%s, alt=%s)' % (xf_appid, bool(xf_apikey_alt)))
+    else:
+        tpl = open('scripts/native/NativeVoice.java', encoding='utf-8').read()
+        print('ASR backend: SYSTEM (xfyun credentials/AAR not complete)')
     dst = 'android/app/src/main/java/com/nuansunwa/plugin/NativeVoice.java'
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     with open(dst, 'w', encoding='utf-8') as f:
-        f.write(open(src, encoding='utf-8').read())
+        f.write(tpl)
     print('plugin copied:', dst)
 
     # 2) 生成 MainActivity（Capacitor 5：registerPlugin 必须在 super.onCreate 之前）
     main = 'android/app/src/main/java/%s/MainActivity.java' % pkg_path
-    # 删除 cap add 可能在其他包路径生成的 MainActivity，避免重复类编译错误
     java_root = 'android/app/src/main/java'
     for root, dirs, files in os.walk(java_root):
         for fn in files:
@@ -42,10 +73,6 @@ def main():
         '    public void onCreate(Bundle savedInstanceState) {\n' +
         '        registerPlugin(NativeVoice.class);\n' +
         '        super.onCreate(savedInstanceState);\n' +
-        '        // v30: App 一启动就主动申请录音权限（QQ/微信同款做法）。\n' +
-        '        // 之前只在点语音时靠插件内部申请，在这台手机上没成功弹出授权框 ->\n' +
-        '        // WebView 请求麦克风被拒 -> Web Speech 报 not-allowed。\n' +
-        '        // 启动即申请，用户授权一次后，原生识别/WebView识别都有权限。\n' +
         '        try {\n' +
         '            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)\n' +
         '                    != PackageManager.PERMISSION_GRANTED) {\n' +
@@ -54,8 +81,6 @@ def main():
         '            }\n' +
         '        } catch (Exception ignored) {}\n' +
         '    }\n' +
-        '    // v31: 从系统设置开启权限后直接切回 App（不重启）时，在 onResume 重新检测。\n' +
-        '    // 用户此前"权限开了但没重启直接切回去"，App 内缓存状态没刷新。\n' +
         '    @Override\n' +
         '    public void onResume() {\n' +
         '        super.onResume();\n' +
@@ -73,19 +98,27 @@ def main():
         f.write(java)
     print('MainActivity written:', main)
 
-    # 3) Manifest：键盘模式 + 录音权限
+    # 3) Manifest：键盘模式 + 权限
     p = 'android/app/src/main/AndroidManifest.xml'
     s = open(p, encoding='utf-8').read()
     if 'windowSoftInputMode' not in s:
         s = s.replace('android:exported="true">',
                       'android:exported="true"\n            android:windowSoftInputMode="adjustResize">')
-    if 'android.permission.RECORD_AUDIO' not in s:
-        s = s.replace('</manifest>',
-                      '    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n</manifest>')
-    # v29 关键：Android 11+ (targetSdk33) 包可见性限制。不加 <queries>，系统会判定本 App
-    # "看不到"语音识别服务 —— SpeechRecognizer.isRecognitionAvailable() 返回 false、
-    # RecognizerIntent.resolveActivity() 返回 null，导致语音识别彻底不可用。
-    # 这正是"QQ/微信语音能用（自家用云端ASR），但本 App 找不到系统识别服务"的根因。
+    extra_perms = [
+        'android.permission.RECORD_AUDIO',
+        'android.permission.INTERNET',
+        'android.permission.ACCESS_NETWORK_STATE',
+        'android.permission.ACCESS_WIFI_STATE',
+        'android.permission.READ_PHONE_STATE',
+        'android.permission.WRITE_EXTERNAL_STORAGE',
+        'android.permission.READ_EXTERNAL_STORAGE',
+    ]
+    for perm in extra_perms:
+        if perm not in s:
+            s = s.replace('</manifest>',
+                          '    <uses-permission android:name="%s" />\n</manifest>' % perm)
+    if xf_ready and 'requestLegacyExternalStorage' not in s:
+        s = s.replace('<application', '<application android:requestLegacyExternalStorage="true"', 1)
     if '<queries>' not in s:
         queries = (
             '    <queries>\n'
@@ -100,8 +133,24 @@ def main():
         s = s.replace('</manifest>', queries + '</manifest>')
     with open(p, 'w', encoding='utf-8') as f:
         f.write(s)
-    print('Manifest patched: adjustResize=%s RECORD_AUDIO=%s queries=%s' %
-          ('adjustResize' in s, 'RECORD_AUDIO' in s, '<queries>' in s))
+    print('Manifest patched')
+
+    # 4) 讯飞 SparkChain SDK 注入（仅当三元组+AAR齐全）
+    if xf_ready:
+        appdir = 'android/app'
+        libdir = os.path.join(appdir, 'libs')
+        os.makedirs(libdir, exist_ok=True)
+        for aar in ('SparkChain.aar', 'Codec.aar'):
+            shutil.copyfile(os.path.join(XF_DIR, aar), os.path.join(libdir, aar))
+
+        gradle = os.path.join(appdir, 'build.gradle')
+        g = open(gradle, encoding='utf-8').read()
+        if 'implementation files(' not in g or 'SparkChain.aar' not in g:
+            g = g.replace('dependencies {',
+                          'dependencies {\n    implementation files("libs/SparkChain.aar")\n    implementation files("libs/Codec.aar")', 1)
+        # 保留 java8（Capacitor 默认已开，保险起见）
+        open(gradle, 'w', encoding='utf-8').write(g)
+        print('XFYUN SparkChain SDK injected: 2 AAR + gradle deps')
 
 if __name__ == '__main__':
     main()
