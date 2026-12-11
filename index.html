@@ -293,17 +293,13 @@ body.native-full .topbar{flex:0 0 auto!important;position:sticky!important;top:0
         <header class="topbar"><button class="back" data-go="el-home">‹ 首页</button><h3>和皓皓聊天</h3><button class="mini-btn" id="chat-clear" onclick="window.clearChat&&window.clearChat()">清空</button></header>
         <div class="chat-body" id="chat-body">
           <button class="chat-cloud-tip hidden" id="chat-cloud-tip">☁️ 登录后皓皓会变聪明，能联网聊天、记事儿 · 点这里 ›</button>
-          <div class="chat-tip">点住大麦克风，慢慢说话</div>
+          <div class="chat-tip">点一下"说话"开始，说完再点一下结束</div>
           <div class="msg-row baby"><img class="msg-avatar" src="assets/expressions/base_idle.png" alt=""><div class="bubble" id="chat-init">奶奶，您今天想和皓皓聊点什么呀？</div></div>
         </div>
         <div class="chat-controls">
           <div class="asr-panel hidden" id="asr-panel">
             <div class="asr-wave"><i></i><i></i><i></i><i></i><i></i></div>
             <span>皓皓在认真听您说…</span>
-          </div>
-          <div class="quick-panel hidden" id="quick-panel">
-            <p>您是不是想说：</p>
-            <div id="quick-list" class="quick-list"></div>
           </div>
           <div class="photo-preview hidden" id="photo-preview">
             <img id="photo-thumb" alt="待发送的照片">
@@ -313,7 +309,7 @@ body.native-full .topbar{flex:0 0 auto!important;position:sticky!important;top:0
           <!-- v20/v21/v22/v23/v24：「查看记住的事」上移，让 🎤/📷/打字 这一行成为最贴底的一行 -->
           <button class="chat-extra" data-go="el-memory">📖 查看皓皓记住的事</button>
           <div class="input-row">
-            <button class="mic-btn" id="mic-btn">🎤<span>按住说话</span></button>
+            <button class="mic-btn" id="mic-btn">🎤<span id="mic-label">点一下说话</span></button>
             <button class="photo-btn" id="photo-btn" title="从相册选照片">🖼<span>照片</span></button>
             <button class="photo-btn cam-btn" id="camera-btn" title="打开摄像头拍照">📸<span>拍摄</span></button>
             <button class="type-btn" id="type-toggle">打字</button>
@@ -677,7 +673,7 @@ body.native-full .topbar{flex:0 0 auto!important;position:sticky!important;top:0
         <button class="btn btn-ghost btn-huge" id="lg-code" onclick="window.__GATE__&&window.__GATE__.dispatch('lg-code')">孩子已登录？用家庭码连接</button>
       </div>
       <div class="lg-hint" id="lg-hint"></div>
-      <div class="lg-build" id="lg-build">版本 v34 · 2026-12-11</div>
+      <div class="lg-build" id="lg-build">版本 v35 · 2026-12-11</div>
     </div>
   </div>
 
@@ -686,7 +682,7 @@ body.native-full .topbar{flex:0 0 auto!important;position:sticky!important;top:0
     <div class="modal-card" id="modal-card"></div>
   </div>
   <div class="toast" id="toast"></div>
-  <div class="ver-watermark">v34 · 12-11</div>
+  <div class="ver-watermark">v35 · 12-11</div>
 </div>
 
 <!-- v11 门禁：HTML 内联，零外部依赖 -->
@@ -702,7 +698,7 @@ body.native-full .topbar{flex:0 0 auto!important;position:sticky!important;top:0
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v34 · 2026-12-11';
+var BUILD='v35 · 2026-12-11';
 var SESSION_KEY='workbuddy-cloud.session.'+((global.CloudNSW&&global.CloudNSW.PUB&&global.CloudNSW.PUB.publishableKey)||'wbpk_lZjvbISp0dat9BRz364tgY_Yljl7Nd5aSCpTWCGpnQYu5cSktNaYu3f');
 var VERIFIED_KEY='ns_gate_verified_v11';
 

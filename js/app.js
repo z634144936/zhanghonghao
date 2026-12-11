@@ -781,42 +781,27 @@ function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;',
 function scrollChat(){ const b=$('#chat-body'); if(b) requestAnimationFrame(()=>{ if(window.__NSWFitChat) window.__NSWFitChat(); b.scrollTop=b.scrollHeight; }); }
 $('#chat-init').textContent=`${S.call}，您今天想和${S.babyName}聊点什么呀？`;
 
-/* 语音识别：优先真实 Web Speech API（支持普通话/四川话），失败降级手动选句 */
+/* 语音识别：点一下开始→再点一下结束（老人友好），不再用"按住松手"和"您是不是想说"候选栏 */
 function showQuickFallback(){
-  const list=$('#quick-list'); list.innerHTML='';
-  QUICK.slice().sort(()=>Math.random()-.5).slice(0,3).forEach(q=>{
-    const b=document.createElement('button'); b.textContent=q;
-    b.addEventListener('click',()=>{ $('#quick-panel').classList.add('hidden'); sendChat(q,{image:pendingPhoto}); clearPhoto(); });
-    list.appendChild(b);
-  });
-  $('#quick-panel').classList.remove('hidden');
+  // v35：按用户要求彻底取消"您是不是想说"候选栏，只给一句轻提示
+  toast('没听清，再点一下话筒重新说一遍～');
 }
 let recognizer=null;
-let _asrStarting=false; // v25：防 pointerdown + click 双触发
+let _voiceRecording=false; // v35：点按切换状态——true=正在录音，false=空闲
+let _asrStarting=false; // 防同一点击事件重复触发
 function startElderVoice(){
   if(_asrStarting) return;
   _asrStarting=true;
   setTimeout(()=>{ _asrStarting=false; },800);
   const panel=$('#asr-panel');
   panel.classList.remove('hidden');
-  $('#quick-panel').classList.add('hidden');
   const mic=$('#mic-btn'); if(mic) mic.classList.add('recording');
   NuwaAPI.stopSpeak();
   setListening(true); // 录音中 -> 聆听循环
-  // v33 诊断：按住即查询讯飞 SDK 真实状态，直接显示在面板上，截图一次定位
-  const isNativeVoice=window.Voice&&typeof Voice.currentProvider==='function'&&Voice.currentProvider()==='native';
+  // v35：面板文字只显示"正在听"，不再用 checkAsr 结果覆盖（让 asrEvent 实时进度可见）
   const hint=panel.querySelector('span');
-  if(hint) hint.textContent='🎙 正在连接讯飞识别…';
-  const _nv=window.Voice&&typeof Voice.getNativePlugin==='function'?Voice.getNativePlugin():null;
-  if(_nv&&typeof _nv.checkAsr==='function'){
-    try{ Promise.resolve(_nv.checkAsr({})).then(d=>{
-      if(!hint) return;
-      const sdk=(d&&d.sdkInited)?'已就绪':((d&&d.initFailed)?'密钥错误':'初始化中');
-      const mic=(d&&d.micGranted)?'开':'关';
-      hint.textContent='🎙 讯飞:'+sdk+' · 麦克风:'+mic;
-    }).catch(()=>{}); }catch(e){}
-  }
-  const onDone=()=>{ panel.classList.add('hidden'); setListening(false); if(mic) mic.classList.remove('recording'); if(hint) hint.textContent='皓皓在认真听您说…'; };
+  if(hint) hint.textContent='🎙 正在听您说话…说完再点一下话筒';
+  const onDone=()=>{ _voiceRecording=false; const lbl=$('#mic-label'); if(lbl) lbl.textContent='点一下说话'; panel.classList.add('hidden'); setListening(false); if(mic) mic.classList.remove('recording'); if(hint) hint.textContent='皓皓在认真听您说…'; };
   recognizer=NuwaAPI.createRecognizer(S.currentLang,
     txt=>{ onDone(); if(txt&&txt.trim()){ sendChat(txt.trim(),{image:pendingPhoto}); clearPhoto(); } else if(pendingPhoto){ sendChat('请看看这张照片，告诉我是什么。',{image:pendingPhoto}); clearPhoto(); } else showQuickFallback(); },
     err=>{
@@ -829,7 +814,7 @@ function startElderVoice(){
         '错误码：'+em,
         '原生桥：'+(window.Capacitor&&typeof window.Capacitor.nativePromise==='function'?'已连接':'未连接'),
         '原生插件：'+(nv?'已就绪':'未就绪'),
-        '录音权限：'+(navigator.permissions&&navigator.permissions.query?'查询中':'未知')
+        '最近步骤：'+((window.Voice&&window.__lastAsrStep)||'无')
       ].join('\n');
       const perm=/not-allowed|no-permission|permission/i.test(em);
       if(typeof modal==='function'){
@@ -857,23 +842,31 @@ function startElderVoice(){
     showQuickFallback();
   }
 }
-// v33：根治长按被文本选择吞掉——Android WebView 长按按钮文字会弹"复制/全选"菜单，
-// 使 pointerdown 的 preventDefault 失效、录音没真正开始。三层拦截：
-// 1) CSS user-select:none（已加）2) touchstart(passive:false) 抢先 preventDefault 3) contextmenu/selectstart 拦截
+// v35：改成"点一下开始说话 → 说完再点一下结束"的点按切换式（老人友好，绕开长按/松手时序坑）。
+// 关键教训：v34 的"touchend 即 stop"在真机上点一下会连发 touchstart/touchend/pointerup/click，
+// 刚启动就结算，录音线程采不到任何声音 → 空结果 → 弹候选栏。这次彻底改为 click 切换。
+// 只用 click 单一事件（移动端点按稳定触发；长按文本选择已由 CSS user-select:none 根治）。
 const _mic=$('#mic-btn');
 if(_mic){
   const blockCtx=e=>{ e.preventDefault(); };
   _mic.addEventListener('contextmenu',blockCtx);
   _mic.addEventListener('selectstart',blockCtx);
-  const onStart=e=>{ if(e.cancelable) e.preventDefault(); startElderVoice(); };
-  // v34：松手必须调 recognizer.stop()，通知讯飞"音频传完了"才会下发最终结果
-  const onEnd=e=>{ if(recognizer&&typeof recognizer.stop==='function'){ try{recognizer.stop();}catch(err){} } };
-  _mic.addEventListener('touchstart',onStart,{passive:false});
-  _mic.addEventListener('touchend',onEnd);
-  _mic.addEventListener('touchcancel',onEnd);
-  _mic.addEventListener('pointerdown',onStart);
-  _mic.addEventListener('pointerup',onEnd);
-  _mic.addEventListener('click',()=>{ startElderVoice(); });
+  _mic.addEventListener('click',()=>{
+    if(_voiceRecording){
+      // 正在录音 → 再点一下：结算，等讯飞下发最终结果
+      _voiceRecording=false;
+      const mic=$('#mic-btn'); if(mic) mic.classList.remove('recording');
+      const lbl=$('#mic-label'); if(lbl) lbl.textContent='点一下说话';
+      const panel=$('#asr-panel'); const hint=panel&&panel.querySelector('span');
+      if(hint) hint.textContent='✅ 说完了，正在识别…';
+      if(recognizer&&typeof recognizer.stop==='function'){ try{recognizer.stop();}catch(err){} }
+    }else{
+      // 空闲 → 点一下：开始录音
+      _voiceRecording=true;
+      const lbl=$('#mic-label'); if(lbl) lbl.textContent='点一下结束';
+      startElderVoice();
+    }
+  });
 }
 
 // v34：监听原生推来的识别进度，实时显示到面板（包数/回调/write错误一眼可见）
@@ -883,6 +876,7 @@ if(_mic){
     if(!C||typeof C.addListener!=='function') return;
     C.addListener('asrEvent',d=>{
       const msg=d&&d.msg; if(!msg) return;
+      window.__lastAsrStep=msg;
       console.log('[asrEvent]',msg);
       const panel=document.getElementById('asr-panel');
       if(panel&&!panel.classList.contains('hidden')){
