@@ -57,7 +57,7 @@ def main():
         '    // v31: 从系统设置开启权限后直接切回 App（不重启）时，在 onResume 重新检测。\n' +
         '    // 用户此前"权限开了但没重启直接切回去"，App 内缓存状态没刷新。\n' +
         '    @Override\n' +
-        '    protected void onResume() {\n' +
+        '    public void onResume() {\n' +
         '        super.onResume();\n' +
         '        try {\n' +
         '            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)\n' +
