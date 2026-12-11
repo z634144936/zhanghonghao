@@ -781,7 +781,7 @@ function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;',
 function scrollChat(){ const b=$('#chat-body'); if(b) requestAnimationFrame(()=>{ if(window.__NSWFitChat) window.__NSWFitChat(); b.scrollTop=b.scrollHeight; }); }
 $('#chat-init').textContent=`${S.call}，您今天想和${S.babyName}聊点什么呀？`;
 
-/* 语音识别：点一下开始→再点一下结束（老人友好），不再用"按住松手"和"您是不是想说"候选栏 */
+/* 语音识别：按住说话（touchstart录音/松手结算），取消"您是不是想说"候选栏 */
 function showQuickFallback(){
   // v35：按用户要求彻底取消"您是不是想说"候选栏，只给一句轻提示
   toast('没听清，再点一下话筒重新说一遍～');
@@ -800,34 +800,44 @@ function startElderVoice(){
   setListening(true); // 录音中 -> 聆听循环
   // v35：面板文字只显示"正在听"，不再用 checkAsr 结果覆盖（让 asrEvent 实时进度可见）
   const hint=panel.querySelector('span');
-  if(hint) hint.textContent='🎙 正在听您说话…说完再点一下话筒';
-  const onDone=()=>{ _voiceRecording=false; const lbl=$('#mic-label'); if(lbl) lbl.textContent='点一下说话'; panel.classList.add('hidden'); setListening(false); if(mic) mic.classList.remove('recording'); if(hint) hint.textContent='皓皓在认真听您说…'; };
+  if(hint) hint.textContent='🎙 正在听您说话…说完松手';
+  const onDone=()=>{ _voiceRecording=false; const lbl=$('#mic-label'); if(lbl) lbl.textContent='按住说话'; panel.classList.add('hidden'); setListening(false); if(mic) mic.classList.remove('recording'); if(hint) hint.textContent='皓皓在认真听您说…'; };
   recognizer=NuwaAPI.createRecognizer(S.currentLang,
     txt=>{ onDone(); if(txt&&txt.trim()){ sendChat(txt.trim(),{image:pendingPhoto}); clearPhoto(); } else if(pendingPhoto){ sendChat('请看看这张照片，告诉我是什么。',{image:pendingPhoto}); clearPhoto(); } else showQuickFallback(); },
     err=>{
       onDone();
       const em=(typeof err==='string'?err:(err&&(err.error||err.message)))||'unknown';
       console.warn('[ASR]',em);
-      // v31：用弹窗显示真实诊断码（停留久、可截图），不再用固定文案掩盖真相
+      // v36：诊断窗带上原生录音计数（送了多少包/字节、SDK回调到哪步），一次截图定死问题
       const nv=window.Voice&&typeof Voice.getNativePlugin==='function'?Voice.getNativePlugin():null;
-      const diag=[
-        '错误码：'+em,
-        '原生桥：'+(window.Capacitor&&typeof window.Capacitor.nativePromise==='function'?'已连接':'未连接'),
-        '原生插件：'+(nv?'已就绪':'未就绪'),
-        '最近步骤：'+((window.Voice&&window.__lastAsrStep)||'无')
-      ].join('\n');
-      const perm=/not-allowed|no-permission|permission/i.test(em);
-      if(typeof modal==='function'){
-        modal({
-          icon:'🎤',
-          title:perm?'需要麦克风权限':'语音暂时用不了',
-          text:'诊断信息（请把这段文字发给我）：\n'+diag+'\n\n'+(perm?'请到 手机设置→应用→暖孙娃→权限→麦克风→允许，然后完全退出App重新打开。':'可以点"打字"输入替代。'),
-          buttons:[{label:'知道了',cls:'primary',action:null}]
-        });
-      }else{
-        toast('语音诊断：'+em);
-      }
-      showQuickFallback();
+      const showDiag=(d)=>{
+        const diag=[
+          '错误码：'+em,
+          '原生桥：'+(window.Capacitor&&typeof window.Capacitor.nativePromise==='function'?'已连接':'未连接'),
+          '原生插件：'+(nv?'已就绪':'未就绪'),
+          '最近步骤：'+((window.Voice&&window.__lastAsrStep)||'无'),
+          'SDK就绪：'+((d&&d.sdkInited)?'是':'否'),
+          '录音包数：'+((d&&d.writeCount)!=null?d.writeCount:'?')+'，字节：'+((d&&d.audioBytes)!=null?d.audioBytes:'?'),
+          'write错误：'+((d&&d.writeErr)!=null?d.writeErr:'?'),
+          '权限：'+((d&&d.micGranted)?'已开':'未开')
+        ].join('\n');
+        const perm=/not-allowed|no-permission|permission/i.test(em);
+        if(typeof modal==='function'){
+          modal({
+            icon:'🎤',
+            title:perm?'需要麦克风权限':'语音暂时用不了',
+            text:'诊断信息（请把这段文字发给我）：\n'+diag+'\n\n'+(perm?'请到 手机设置→应用→暖孙娃→权限→麦克风→允许，然后完全退出App重新打开。':'可以点"打字"输入替代。'),
+            buttons:[{label:'知道了',cls:'primary',action:null}]
+          });
+        }else{
+          toast('语音诊断：'+em);
+        }
+      };
+      // 异步拉一次 checkAsr 补全计数（拿不到也照常显示基础诊断）
+      if(nv&&typeof nv.checkAsr==='function'){
+        try{ Promise.resolve(nv.checkAsr({})).then(showDiag).catch(()=>showDiag(null)); }
+        catch(e){ showDiag(null); }
+      }else showDiag(null);
     }
   );
   if(recognizer){
@@ -842,30 +852,45 @@ function startElderVoice(){
     showQuickFallback();
   }
 }
-// v35：改成"点一下开始说话 → 说完再点一下结束"的点按切换式（老人友好，绕开长按/松手时序坑）。
-// 关键教训：v34 的"touchend 即 stop"在真机上点一下会连发 touchstart/touchend/pointerup/click，
-// 刚启动就结算，录音线程采不到任何声音 → 空结果 → 弹候选栏。这次彻底改为 click 切换。
-// 只用 click 单一事件（移动端点按稳定触发；长按文本选择已由 CSS user-select:none 根治）。
+// v36：回归微信式"按住说话"——touchstart 按下即录音，松手(touchend)延迟结算。
+// 教训：v35 只绑 click → 长按在 Android WebView 不触发 click → 长按没反应（用户实测）。
+// v34 touchend 立即 stop → 点一下瞬间结算采不到音。正解：touchstart 启动 + touchend 延迟400ms结算。
+// 讯飞文档明确：必须调 stop 云端才下发最终结果；不结算=永远没结果。
 const _mic=$('#mic-btn');
 if(_mic){
   const blockCtx=e=>{ e.preventDefault(); };
   _mic.addEventListener('contextmenu',blockCtx);
   _mic.addEventListener('selectstart',blockCtx);
-  _mic.addEventListener('click',()=>{
-    if(_voiceRecording){
-      // 正在录音 → 再点一下：结算，等讯飞下发最终结果
-      _voiceRecording=false;
-      const mic=$('#mic-btn'); if(mic) mic.classList.remove('recording');
-      const lbl=$('#mic-label'); if(lbl) lbl.textContent='点一下说话';
-      const panel=$('#asr-panel'); const hint=panel&&panel.querySelector('span');
-      if(hint) hint.textContent='✅ 说完了，正在识别…';
+  let _stopTimer=null;
+  const onStart=e=>{
+    if(e&&e.cancelable) e.preventDefault();
+    if(_voiceRecording) return;
+    if(_stopTimer){ clearTimeout(_stopTimer); _stopTimer=null; }
+    _voiceRecording=true;
+    const lbl=$('#mic-label'); if(lbl) lbl.textContent='松手结束';
+    startElderVoice();
+  };
+  const onEnd=e=>{
+    if(!_voiceRecording) return;
+    if(_stopTimer) return;
+    const panel=$('#asr-panel'); const hint=panel&&panel.querySelector('span');
+    if(hint) hint.textContent='✅ 松手了，正在识别…';
+    // 延迟400ms结算：确保最后一包音频写入SDK，又不掐死刚启动的录音
+    _stopTimer=setTimeout(()=>{
+      _stopTimer=null;
       if(recognizer&&typeof recognizer.stop==='function'){ try{recognizer.stop();}catch(err){} }
-    }else{
-      // 空闲 → 点一下：开始录音
-      _voiceRecording=true;
-      const lbl=$('#mic-label'); if(lbl) lbl.textContent='点一下结束';
-      startElderVoice();
-    }
+    },400);
+  };
+  _mic.addEventListener('touchstart',onStart,{passive:false});
+  _mic.addEventListener('touchend',onEnd);
+  _mic.addEventListener('touchcancel',onEnd);
+  _mic.addEventListener('pointerdown',onStart);
+  _mic.addEventListener('pointerup',onEnd);
+  _mic.addEventListener('pointercancel',onEnd);
+  // click 兜底：真机 touch 已处理，这里只处理触摸事件没触发的情况（桌面）
+  _mic.addEventListener('click',()=>{
+    if(_voiceRecording){ onEnd(); }
+    else if(!('ontouchstart' in window)){ onStart(); }
   });
 }
 
