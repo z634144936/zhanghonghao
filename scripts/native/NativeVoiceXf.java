@@ -242,7 +242,12 @@ public class NativeVoice extends Plugin {
                 asr.vadEos(2000);
                 int ret = asr.start("nsw" + System.currentTimeMillis());
                 Log.i(TAG, "asr.start ret=" + ret);
-                if (ret != 0) { fail("xfyun-start-" + ret); return; }
+                if (ret != 0) {
+                    recognizing.set(false);
+                    PluginCall c = pendingCall; pendingCall = null;
+                    if (c != null && !c.isReleased()) c.reject("xfyun-start-" + ret);
+                    return;
+                }
                 startRecordThread();
             } catch (Throwable t) {
                 Log.e(TAG, "doRecognize exception", t);
