@@ -803,10 +803,19 @@ function startElderVoice(){
   const mic=$('#mic-btn'); if(mic) mic.classList.add('recording');
   NuwaAPI.stopSpeak();
   setListening(true); // 录音中 -> 聆听循环
-  // v26 诊断：显示当前识别通道，方便定位原生桥是否就绪
+  // v33 诊断：按住即查询讯飞 SDK 真实状态，直接显示在面板上，截图一次定位
   const isNativeVoice=window.Voice&&typeof Voice.currentProvider==='function'&&Voice.currentProvider()==='native';
   const hint=panel.querySelector('span');
-  if(hint) hint.textContent=(isNativeVoice?'🎙 原生识别已就绪':'⏳ 正在准备语音识别')+'…';
+  if(hint) hint.textContent='🎙 正在连接讯飞识别…';
+  const _nv=window.Voice&&typeof Voice.getNativePlugin==='function'?Voice.getNativePlugin():null;
+  if(_nv&&typeof _nv.checkAsr==='function'){
+    try{ Promise.resolve(_nv.checkAsr({})).then(d=>{
+      if(!hint) return;
+      const sdk=(d&&d.sdkInited)?'已就绪':((d&&d.initFailed)?'密钥错误':'初始化中');
+      const mic=(d&&d.micGranted)?'开':'关';
+      hint.textContent='🎙 讯飞:'+sdk+' · 麦克风:'+mic;
+    }).catch(()=>{}); }catch(e){}
+  }
   const onDone=()=>{ panel.classList.add('hidden'); setListening(false); if(mic) mic.classList.remove('recording'); if(hint) hint.textContent='皓皓在认真听您说…'; };
   recognizer=NuwaAPI.createRecognizer(S.currentLang,
     txt=>{ onDone(); if(txt&&txt.trim()){ sendChat(txt.trim(),{image:pendingPhoto}); clearPhoto(); } else if(pendingPhoto){ sendChat('请看看这张照片，告诉我是什么。',{image:pendingPhoto}); clearPhoto(); } else showQuickFallback(); },
@@ -848,10 +857,17 @@ function startElderVoice(){
     showQuickFallback();
   }
 }
-// v25：按住说话——pointerdown 立即响应（真机长按不触发 click 的问题由此根治），click 兜底桌面
+// v33：根治长按被文本选择吞掉——Android WebView 长按按钮文字会弹"复制/全选"菜单，
+// 使 pointerdown 的 preventDefault 失效、录音没真正开始。三层拦截：
+// 1) CSS user-select:none（已加）2) touchstart(passive:false) 抢先 preventDefault 3) contextmenu/selectstart 拦截
 const _mic=$('#mic-btn');
 if(_mic){
-  _mic.addEventListener('pointerdown',e=>{ e.preventDefault(); startElderVoice(); });
+  const blockCtx=e=>{ e.preventDefault(); };
+  _mic.addEventListener('contextmenu',blockCtx);
+  _mic.addEventListener('selectstart',blockCtx);
+  const onStart=e=>{ if(e.cancelable) e.preventDefault(); startElderVoice(); };
+  _mic.addEventListener('touchstart',onStart,{passive:false});
+  _mic.addEventListener('pointerdown',onStart);
   _mic.addEventListener('click',()=>{ startElderVoice(); });
 }
 $('#type-toggle').addEventListener('click',()=>{

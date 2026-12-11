@@ -145,7 +145,14 @@ public class NativeVoice extends Plugin {
         JSObject ret = new JSObject();
         ret.put("backend", "xfyun-sparkchain");
         ret.put("sdkInited", sdkInited);
-        ret.put("micGranted", getPermissionState("microphone") == PermissionState.GRANTED);
+        ret.put("initFailed", initFailed);
+        ret.put("appid", APPID);
+        boolean mic = false;
+        try {
+            mic = androidx.core.content.ContextCompat.checkSelfPermission(
+                    getContext(), Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        } catch (Exception ignored) {}
+        ret.put("micGranted", mic);
         call.resolve(ret);
     }
 
