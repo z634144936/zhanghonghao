@@ -866,10 +866,31 @@ if(_mic){
   _mic.addEventListener('contextmenu',blockCtx);
   _mic.addEventListener('selectstart',blockCtx);
   const onStart=e=>{ if(e.cancelable) e.preventDefault(); startElderVoice(); };
+  // v34：松手必须调 recognizer.stop()，通知讯飞"音频传完了"才会下发最终结果
+  const onEnd=e=>{ if(recognizer&&typeof recognizer.stop==='function'){ try{recognizer.stop();}catch(err){} } };
   _mic.addEventListener('touchstart',onStart,{passive:false});
+  _mic.addEventListener('touchend',onEnd);
+  _mic.addEventListener('touchcancel',onEnd);
   _mic.addEventListener('pointerdown',onStart);
+  _mic.addEventListener('pointerup',onEnd);
   _mic.addEventListener('click',()=>{ startElderVoice(); });
 }
+
+// v34：监听原生推来的识别进度，实时显示到面板（包数/回调/write错误一眼可见）
+(function bindAsrEvents(){
+  try{
+    const C=window.Capacitor;
+    if(!C||typeof C.addListener!=='function') return;
+    C.addListener('asrEvent',d=>{
+      const msg=d&&d.msg; if(!msg) return;
+      console.log('[asrEvent]',msg);
+      const panel=document.getElementById('asr-panel');
+      if(panel&&!panel.classList.contains('hidden')){
+        const span=panel.querySelector('span'); if(span) span.textContent='🎙 '+msg;
+      }
+    });
+  }catch(e){}
+})();
 $('#type-toggle').addEventListener('click',()=>{
   const row=$('#type-row'); row.classList.toggle('hidden');
   if(!row.classList.contains('hidden')) $('#type-input').focus();

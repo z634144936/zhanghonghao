@@ -58,6 +58,22 @@ public class NativeVoice extends Plugin {
     private Thread recordThread;
     private final AtomicBoolean recording = new AtomicBoolean(false);
     private AudioRecord audioRecord;
+    // v34 诊断计数
+    private volatile int writeCount = 0;
+    private volatile int writeErr = 0;
+    private volatile long audioBytes = 0;
+    private volatile String lastEvent = "idle";
+
+    /** 把识别过程实时推给前端面板（一次定位，不再黑盒猜） */
+    private void ev(String s) {
+        lastEvent = s;
+        Log.i(TAG, "EV " + s);
+        try {
+            JSObject d = new JSObject();
+            d.put("msg", s);
+            notifyListeners("asrEvent", d);
+        } catch (Throwable ignored) {}
+    }
 
     /* ---------------- SDK 初始化（全局一次，多凭证组合自动探测） ---------------- */
     private int initSdk() {
@@ -147,6 +163,10 @@ public class NativeVoice extends Plugin {
         ret.put("sdkInited", sdkInited);
         ret.put("initFailed", initFailed);
         ret.put("appid", APPID);
+        ret.put("writeCount", writeCount);
+        ret.put("writeErr", writeErr);
+        ret.put("audioBytes", audioBytes);
+        ret.put("lastEvent", lastEvent);
         boolean mic = false;
         try {
             mic = androidx.core.content.ContextCompat.checkSelfPermission(
@@ -186,13 +206,17 @@ public class NativeVoice extends Plugin {
 
     private void doRecognize(PluginCall call) {
         pendingCall = call;
+        writeCount = 0; writeErr = 0; audioBytes = 0;
+        ev("识别启动中");
         final int initRet = initSdk();
         if (initRet != 0) {
             recognizing.set(false);
+            ev("SDK初始化失败:" + initRet);
             call.reject("xfyun-init-failed-" + initRet);
             pendingCall = null;
             return;
         }
+        ev("SDK就绪,创建会话");
         getBridge().getActivity().runOnUiThread(() -> {
             try {
                 if (asr != null) { try { asr.stop(true); } catch (Exception ignored) {} asr = null; }
@@ -203,6 +227,7 @@ public class NativeVoice extends Plugin {
                     private void finish(String text) {
                         if (done) return;
                         done = true;
+                        ev("拿到结果:" + (text == null ? "" : text));
                         recognizing.set(false);
                         PluginCall c = pendingCall;
                         pendingCall = null;
@@ -215,6 +240,7 @@ public class NativeVoice extends Plugin {
                     private void fail(String code) {
                         if (done) return;
                         done = true;
+                        ev("失败:" + code);
                         recognizing.set(false);
                         PluginCall c = pendingCall;
                         pendingCall = null;
@@ -226,6 +252,7 @@ public class NativeVoice extends Plugin {
                         try {
                             int status = result.getStatus();
                             String txt = result.getBestMatchText();
+                            ev("回调status=" + status + " (包" + writeCount + ")");
                             Log.d(TAG, "onResult status=" + status + " text=" + txt);
                             if (status == 2) {
                                 finish(txt);  // 最后一包是完整文本
@@ -248,6 +275,7 @@ public class NativeVoice extends Plugin {
                 asr.ptt(true);
                 asr.vadEos(2000);
                 int ret = asr.start("nsw" + System.currentTimeMillis());
+                ev("会话start ret=" + ret);
                 Log.i(TAG, "asr.start ret=" + ret);
                 if (ret != 0) {
                     recognizing.set(false);
@@ -281,19 +309,28 @@ public class NativeVoice extends Plugin {
                 audioRecord = rec;
                 rec.startRecording();
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO);
+                ev("录音线程已启动,开始送数据");
                 byte[] buf = new byte[1280]; // 40ms @16k/16bit/mono
                 while (recording.get()) {
                     int n = rec.read(buf, 0, buf.length);
                     if (n <= 0) {
-                        if (n == AudioRecord.ERROR_INVALID_OPERATION || n == AudioRecord.ERROR_BAD_VALUE) break;
+                        if (n == AudioRecord.ERROR_INVALID_OPERATION || n == AudioRecord.ERROR_BAD_VALUE) {
+                            ev("录音read错误:" + n); break;
+                        }
                         continue;
                     }
                     byte[] chunk = new byte[n];
                     System.arraycopy(buf, 0, chunk, 0, n);
                     ASR a = asr;
-                    if (a != null) a.write(chunk);
-                    try { Thread.sleep(20); } catch (InterruptedException ie) { break; }
+                    if (a != null) {
+                        int wr = a.write(chunk); // 40ms/包，不能再 sleep 拉长节奏
+                        if (wr != 0) { writeErr++; if (writeErr <= 3) ev("write返回" + wr); }
+                        writeCount++; audioBytes += n;
+                        if (writeCount == 1) ev("首包已送出(" + n + "字节)");
+                        else if (writeCount % 25 == 0) ev("已送" + writeCount + "包/" + (audioBytes/1024) + "KB");
+                    }
                 }
+                ev("录音线程结束,共" + writeCount + "包,通知SDK结算");
             } catch (Throwable t) {
                 Log.e(TAG, "record thread err", t);
                 recognizing.set(false);
@@ -319,13 +356,22 @@ public class NativeVoice extends Plugin {
         }
     }
 
-    /** 前端松手/取消：停录音 + 让 SDK 结束，最终结果仍走 onResult */
+    /** 前端松手：停录音 + 通知SDK数据传完，等云端下发最终结果走 onResult->finish */
     @PluginMethod
     public void stop(PluginCall call) {
         if (tts != null) tts.stop();
-        stopRecordThread();
+        ev("收到stop,停录音并结算");
+        if (!recording.get()) { // 录音线程已停（可能VAD已结束）
+            JSObject ret = new JSObject(); ret.put("ok", true);
+            if (call != null) call.resolve(ret);
+            return;
+        }
+        stopRecordThread(); // join 等待录音线程真正退出，确保最后的数据已 write
         ASR a = asr;
-        if (a != null) { try { a.stop(false); } catch (Exception ignored) {} }
+        if (a != null) {
+            int sr = a.stop(false); // false=等云端最后一包下发后结束
+            ev("asr.stop(false) ret=" + sr + ",等待最终结果");
+        }
         JSObject ret = new JSObject(); ret.put("ok", true);
         if (call != null) call.resolve(ret);
     }

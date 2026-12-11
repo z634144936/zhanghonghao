@@ -122,42 +122,44 @@ function createRecognizer(lang,onResult,onError){
   if(nv){
     // v31：原生通道可用就只走原生，真实错误码直接上报，绝不再用 Web Speech 覆盖真相。
     // （前六版正是"原生失败→降级Web Speech→not-allowed"把真实原因藏了起来。）
-    let stopped=false;
+    let settled=false;   // 是否已出最终结果（成功或失败）
+    let stopped=false;   // 用户是否已松手（仅用于防止 stop 前的误触发，不阻止结果）
     const normErr=e=>(typeof e==='string'?e:((e&&(e.error||e.message))||'native-asr-fail'));
     const rec={
       _id:null,
       start(){
-        stopped=false;
-        let settled=false;
-        // 12 秒无结果兜底：给出明确超时，避免一直转圈
-        const guard=setTimeout(()=>{
-          if(settled||stopped) return;
+        settled=false; stopped=false;
+        let guardTimer=null;
+        // 20 秒兜底：讯飞 VAD 静默2秒自动结束；若一直无结果给明确超时
+        guardTimer=setTimeout(()=>{
+          if(settled) return;
           settled=true;
           if(onError) onError({error:'native-timeout'});
-        },12000);
+        },20000);
         try{
           nv.recognize({lang:langMap[lang]||'zh-CN'})
             .then(ret=>{
-              if(stopped) return;
-              settled=true; clearTimeout(guard);
-              // 插件 resolve({text})；兼容旧版直接 resolve 字符串
+              // v34：只要 recognize Promise resolve 就处理结果，不受 stop 影响
+              if(settled) return;
+              settled=true; clearTimeout(guardTimer);
               const txt=(ret&&typeof ret==='object'&&ret.text)||(typeof ret==='string'?ret:'');
               if(txt&&txt.trim()){ if(onResult) onResult({results:[[{transcript:txt}]]}); }
               else if(onError) onError({error:'native-empty'});
             })
             .catch(err=>{
-              if(stopped) return;
-              settled=true; clearTimeout(guard);
+              if(settled) return;
+              settled=true; clearTimeout(guardTimer);
               const em=normErr(err);
               console.warn('[voice] native ASR error',em);
-              if(onError) onError({error:em}); // 真实码透传，不再降级 Web Speech
+              if(onError) onError({error:em}); // 真实码透传
             });
         }catch(e){
-          settled=true; clearTimeout(guard);
+          settled=true; clearTimeout(guardTimer);
           if(onError) onError({error:'native-call-failed'});
         }
       },
       stop(){
+        // v34：松手只通知原生"数据传完了"，绝不阻止 recognize 的结果回调
         stopped=true;
         if(typeof nv.stop==='function'){try{nv.stop();}catch(e){}}
       }
