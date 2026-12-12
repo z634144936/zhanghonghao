@@ -26,6 +26,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URLEncoder;
 import java.security.SecureRandom;
@@ -202,8 +203,9 @@ public class NativeVoice extends Plugin {
         String target = PATH + "?authorization=" + enc(auth) + "&date=" + enc(date) + "&host=" + enc(HOST);
 
         SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
-        SSLSocket s = (SSLSocket) factory.createSocket(HOST, 443);
-        s.setSoTimeout(15000);
+        SSLSocket s = (SSLSocket) factory.createSocket();
+        s.connect(new InetSocketAddress(HOST, 443), 6000);
+        s.setSoTimeout(8000);
         s.startHandshake();
         OutputStream out = s.getOutputStream();
         String req = "GET " + target + " HTTP/1.1\r\n"
@@ -514,7 +516,7 @@ public class NativeVoice extends Plugin {
         partialText = ""; settled = false;
         finalSent.set(false);
         recognizeStartTime = System.currentTimeMillis();
-        scheduleGuard(15000);
+        scheduleGuard(12000);
         ev("正在连接讯飞…");
         new Thread(() -> {
             try {
@@ -598,7 +600,7 @@ public class NativeVoice extends Plugin {
         ev("收到stop，结束收音");
         stopRecordThread();
         sendFinalFrame();
-        if (!settled && pendingCall != null) scheduleGuard(6000);
+        if (!settled && pendingCall != null) scheduleGuard(5000);
         JSObject ret = new JSObject(); ret.put("ok", true);
         if (call != null) call.resolve(ret);
     }

@@ -801,6 +801,8 @@ function startElderVoice(){
   setListening(true);
   const hint=panel.querySelector('span');
   if(hint) hint.textContent='🎙 已开麦，请直接说话…';
+  // v39：Capacitor 原生桥可能比 app.js 晚注入；按住时再绑定并重试，避免监听丢失
+  bindAsrEvents(); setTimeout(bindAsrEvents,250); setTimeout(bindAsrEvents,900);
 
   // v37：统一诊断窗——任何失败/空结果/超时都会调用，用户截图一次就能定死问题
   window.__nswAsrDiag=(reason)=>{
@@ -863,6 +865,16 @@ function startElderVoice(){
       const p=$('#asr-panel'); const s=p&&p.querySelector('span');
       if(p&&!p.classList.contains('hidden')&&s&&/已开麦/.test(s.textContent)) s.textContent='🎙 正在听，说完松手';
     },1200);
+    // v39：2.5 秒主动问一次原生真实状态，直接显示"正在连接讯飞/已开麦/已送X包"
+    setTimeout(()=>{
+      const p=$('#asr-panel'); if(!p||p.classList.contains('hidden')) return;
+      const nv=window.Voice&&typeof Voice.getNativePlugin==='function'?Voice.getNativePlugin():null;
+      if(!nv||typeof nv.checkAsr!=='function') return;
+      try{ Promise.resolve(nv.checkAsr({})).then(d=>{
+        const s=p.querySelector('span');
+        if(d&&d.lastEvent){ window.__lastAsrStep=d.lastEvent; if(s) s.textContent='🎙 '+d.lastEvent; }
+      }).catch(()=>{}); }catch(e){}
+    },2500);
   }else{
     onDone();
     if(window.__nswAsrDiag) window.__nswAsrDiag('无可用识别通道');
@@ -929,8 +941,9 @@ if(_mic){
   });
 }
 
-// v38：修复事件监听——Capacitor 插件事件必须带插件名前缀；插件对象与全局两种写法都绑。
-(function bindAsrEvents(){
+// v39：事件监听改为按需绑定——原生桥可能晚于 app.js 注入，按住时再绑；两种事件名都绑。
+let _asrEventsBound={};
+function bindAsrEvents(){
   const handler=d=>{
     const msg=d&&d.msg; if(!msg) return;
     window.__lastAsrStep=msg;
@@ -942,18 +955,20 @@ if(_mic){
   };
   try{
     const C=window.Capacitor;
+    if(!C||typeof C.addListener!=='function') return false;
+    // 两种名字都绑，不互相排斥：不同 Capacitor 版本事件命名不同。
+    ['NativeVoice:asrEvent','asrEvent'].forEach(name=>{
+      if(_asrEventsBound[name]) return;
+      try{ const r=C.addListener(name,handler); if(r&&typeof r.catch==='function') r.catch(()=>{}); _asrEventsBound[name]=true; }catch(e){}
+    });
     const nv=window.Voice&&typeof Voice.getNativePlugin==='function'?Voice.getNativePlugin():null;
-    let bound=false;
-    if(nv&&typeof nv.addListener==='function'){
-      try{ const r=nv.addListener('asrEvent',handler); if(r&&typeof r.catch==='function') r.catch(()=>{}); bound=true; }catch(e){}
+    if(nv&&typeof nv.addListener==='function'&&!_asrEventsBound.plugin){
+      try{ const r=nv.addListener('asrEvent',handler); if(r&&typeof r.catch==='function') r.catch(()=>{}); _asrEventsBound.plugin=true; }catch(e){}
     }
-    if(!bound&&C&&typeof C.addListener==='function'){
-      ['NativeVoice:asrEvent','asrEvent'].forEach(name=>{
-        try{ const r=C.addListener(name,handler); if(r&&typeof r.catch==='function') r.catch(()=>{}); }catch(e){}
-      });
-    }
-  }catch(e){}
-})();
+    return true;
+  }catch(e){ return false; }
+}
+window.__nswBindAsrEvents=bindAsrEvents;
 $('#type-toggle').addEventListener('click',()=>{
   const row=$('#type-row'); row.classList.toggle('hidden');
   if(!row.classList.contains('hidden')) $('#type-input').focus();
