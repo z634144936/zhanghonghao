@@ -1,0 +1,614 @@
+package com.nuansunwa.plugin;
+
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
+import android.util.Log;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.PermissionState;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Socket;
+import java.net.URLEncoder;
+import java.security.SecureRandom;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
+
+/**
+ * v38：讯飞「语音听写 WebAPI」直连版 NativeVoice。
+ * 不再依赖 SparkChain SDK 的异步回调时序；用标准 WebSocket 协议自己控制：
+ * 握手 -> 边录边发 PCM -> 松手发结束帧 -> 读 status==2 最终结果。
+ * 任何一步失败都会把真实码传给前端诊断窗，不会再出现"按住没反应"。
+ */
+@CapacitorPlugin(
+        name = "NativeVoice",
+        requestCodes = {1001},
+        permissions = { @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO }) }
+)
+public class NativeVoiceXfWs extends Plugin {
+    private static final String TAG = "NSW-ASR-WS";
+    private static final String HOST = "ws-api.xfyun.cn";
+    private static final String PATH = "/v2/iat";
+    private static final String APPID = "__XF_APPID__";
+    private static final String APIKEY = "__XF_APIKEY__";
+    private static final String APISECRET = "__XF_APISECRET__";
+    private static final String APIKEY_ALT = "__XF_APIKEY_ALT__";
+
+    private TextToSpeech tts;
+    private PluginCall pendingCall;
+    private final AtomicBoolean recognizing = new AtomicBoolean(false);
+    private Thread recordThread;
+    private Thread readThread;
+    private final AtomicBoolean recording = new AtomicBoolean(false);
+    private final AtomicBoolean finalSent = new AtomicBoolean(false);
+    private AudioRecord audioRecord;
+
+    private volatile String lastEvent = "idle";
+    private volatile long lastEventAt = 0;
+    private volatile int writeCount = 0;
+    private volatile long audioBytes = 0;
+    private volatile int writeErr = 0;
+    private volatile String partialText = "";
+    private volatile boolean settled = false;
+    private volatile long recognizeStartTime = 0;
+
+    private android.os.Handler mainHandler = null;
+    private Runnable settleGuard = null;
+
+    private SSLSocket socket;
+    private InputStream socketIn;
+    private OutputStream socketOut;
+    private final Object sendLock = new Object();
+
+    private void ev(String msg) {
+        String s = msg == null ? "" : msg;
+        if (s.length() > 180) s = s.substring(0, 180) + "…";
+        lastEvent = s;
+        lastEventAt = System.currentTimeMillis();
+        Log.i(TAG, "EV " + s);
+        try {
+            JSObject d = new JSObject();
+            d.put("msg", s);
+            notifyListeners("asrEvent", d);
+        } catch (Throwable ignored) {}
+    }
+
+    private void scheduleGuard(long delayMs) {
+        cancelGuard();
+        if (mainHandler == null) mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        settleGuard = new Runnable() {
+            @Override public void run() {
+                settleGuard = null;
+                if (settled) return;
+                String t = partialText == null ? "" : partialText.trim();
+                ev("兜底结算(" + delayMs + "ms) 文本=" + (t.isEmpty() ? "(空)" : t));
+                if (!t.isEmpty()) settle(t);
+                else failCall("xfyun-no-result:包" + writeCount + "/字节" + audioBytes + "/最后事件" + lastEvent);
+            }
+        };
+        mainHandler.postDelayed(settleGuard, delayMs);
+    }
+
+    private void cancelGuard() {
+        if (mainHandler != null && settleGuard != null) mainHandler.removeCallbacks(settleGuard);
+        settleGuard = null;
+    }
+
+    private void settle(String text) {
+        if (settled) return;
+        settled = true;
+        cancelGuard();
+        recognizing.set(false);
+        PluginCall c = pendingCall;
+        pendingCall = null;
+        sendFinalFrame();
+        stopRecordThread();
+        closeSocket();
+        if (c == null || c.isReleased()) return;
+        JSObject ret = new JSObject();
+        ret.put("text", text == null ? "" : text);
+        c.resolve(ret);
+    }
+
+    private void failCall(String code) {
+        if (settled) return;
+        settled = true;
+        writeErr++;
+        cancelGuard();
+        recognizing.set(false);
+        PluginCall c = pendingCall;
+        pendingCall = null;
+        stopRecordThread();
+        closeSocket();
+        ev("失败:" + code);
+        if (c == null || c.isReleased()) return;
+        c.reject(code);
+    }
+
+    private String[] credentialCombos() {
+        return new String[][] {
+                { APIKEY_ALT, APISECRET },
+                { APIKEY, APISECRET },
+                { APISECRET, APIKEY_ALT },
+                { APISECRET, APIKEY },
+                { APIKEY, APIKEY_ALT },
+                { APIKEY_ALT, APIKEY }
+        };
+    }
+
+    private String hmacSha256(String data, String key) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(key.getBytes("UTF-8"), "HmacSHA256"));
+        return android.util.Base64.encodeToString(mac.doFinal(data.getBytes("UTF-8")), android.util.Base64.NO_WRAP);
+    }
+
+    private String rfc1123Now() {
+        SimpleDateFormat f = new SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US);
+        f.setTimeZone(TimeZone.getTimeZone("GMT"));
+        return f.format(new Date());
+    }
+
+    private String enc(String s) throws Exception {
+        return URLEncoder.encode(s, "UTF-8");
+    }
+
+    private String readHttpHeaders(InputStream in) throws IOException {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        int prev = -1;
+        while (true) {
+            int b = in.read();
+            if (b < 0) throw new EOFException("handshake-eof");
+            bo.write(b);
+            if (prev == '\r' && b == '\n') {
+                String s = bo.toString("US-ASCII");
+                if (s.endsWith("\r\n\r\n")) return s;
+            }
+            prev = b;
+        }
+    }
+
+    private void connect(String apiKey, String apiSecret) throws Exception {
+        String date = rfc1123Now();
+        String signData = "host: " + HOST + "\ndate: " + date + "\nGET " + PATH + " HTTP/1.1";
+        String sig = hmacSha256(signData, apiSecret);
+        // 说明：signature 必须用 API Secret 计算，apiKey 只放进 api_key 参数。
+        String auth = "api_key=\"" + apiKey + "\", algorithm=\"hmac-sha256\", headers=\"host date request-line\", signature=\"" + sig + "\"";
+        String target = PATH + "?authorization=" + enc(auth) + "&date=" + enc(date) + "&host=" + enc(HOST);
+
+        SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
+        SSLSocket s = (SSLSocket) factory.createSocket(HOST, 443);
+        s.setSoTimeout(15000);
+        s.startHandshake();
+        OutputStream out = s.getOutputStream();
+        String req = "GET " + target + " HTTP/1.1\r\n"
+                + "Host: " + HOST + "\r\n"
+                + "Upgrade: websocket\r\n"
+                + "Connection: Upgrade\r\n"
+                + "Sec-WebSocket-Key: " + android.util.Base64.encodeToString(rand4(), android.util.Base64.NO_WRAP) + "\r\n"
+                + "Sec-WebSocket-Version: 13\r\n\r\n";
+        out.write(req.getBytes("UTF-8"));
+        out.flush();
+        String headers = readHttpHeaders(s.getInputStream());
+        String firstLine = headers.split("\r\n")[0];
+        if (!firstLine.contains(" 101")) {
+            try { s.close(); } catch (Throwable ignored) {}
+            throw new IOException("handshake-" + firstLine);
+        }
+        socket = s;
+        socketIn = s.getInputStream();
+        socketOut = out;
+    }
+
+    private void openSocket() throws Exception {
+        Exception last = null;
+        String[][] combos = credentialCombos();
+        for (int i = 0; i < combos.length; i++) {
+            String key = combos[i][0];
+            String secret = combos[i][1];
+            if (key == null || key.isEmpty() || secret == null || secret.isEmpty()) continue;
+            try {
+                connect(key, secret);
+                ev("讯飞已连接(凭证组合" + (i + 1) + ")");
+                return;
+            } catch (Exception e) {
+                last = e;
+                Log.w(TAG, "connect combo#" + i + " failed: " + e.getMessage());
+            }
+        }
+        throw (last == null ? new IOException("no-credential") : last);
+    }
+
+    private byte[] rand4() {
+        byte[] b = new byte[16];
+        new SecureRandom().nextBytes(b);
+        return b;
+    }
+
+    private void sendFrame(int opcode, byte[] payload) throws IOException {
+        if (socketOut == null) throw new IOException("socket-closed");
+        synchronized (sendLock) {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            bo.write(0x80 | opcode);
+            int len = payload.length;
+            if (len <= 125) {
+                bo.write(0x80 | len);
+            } else if (len <= 65535) {
+                bo.write(0x80 | 126);
+                bo.write((len >>> 8) & 0xff);
+                bo.write(len & 0xff);
+            } else {
+                bo.write(0x80 | 127);
+                for (int i = 7; i >= 0; i--) bo.write((int) (((long) len >>> (8 * i)) & 0xff));
+            }
+            byte[] mask = rand4();
+            bo.write(mask, 0, 4);
+            for (int i = 0; i < len; i++) bo.write(payload[i] ^ mask[i % 4]);
+            socketOut.write(bo.toByteArray());
+            socketOut.flush();
+        }
+    }
+
+    private void sendJson(String json) {
+        if (settled || socketOut == null) return;
+        try {
+            sendFrame(1, json.getBytes("UTF-8"));
+        } catch (Throwable t) {
+            writeErr++;
+            ev("发送失败:" + safeMsg(t));
+            failCall("ws-send-failed:" + safeMsg(t));
+        }
+    }
+
+    private String safeMsg(Throwable t) {
+        String m = t == null ? "" : t.getMessage();
+        return m == null || m.isEmpty() ? t.getClass().getSimpleName() : m;
+    }
+
+    private JSONObject dataFrame(int status, String base64Audio) throws Exception {
+        JSONObject data = new JSONObject();
+        data.put("status", status);
+        data.put("format", "audio/L16;rate=16000");
+        data.put("encoding", "raw");
+        data.put("audio", base64Audio == null ? "" : base64Audio);
+        JSONObject root = new JSONObject();
+        root.put("data", data);
+        return root;
+    }
+
+    private void sendFirstFrame(String base64Audio) throws Exception {
+        JSONObject common = new JSONObject();
+        common.put("app_id", APPID);
+        JSONObject biz = new JSONObject();
+        biz.put("language", "zh_cn");
+        biz.put("domain", "iat");
+        biz.put("accent", "mandarin");
+        biz.put("audiosrc", "mic");
+        biz.put("ptt", 1);
+        biz.put("vad_eos", 2000);
+        JSONObject root = dataFrame(0, base64Audio);
+        root.put("common", common);
+        root.put("business", biz);
+        sendJson(root.toString());
+    }
+
+    private void sendFinalFrame() {
+        if (finalSent.get() || socketOut == null) return;
+        finalSent.set(true);
+        try {
+            sendJson(dataFrame(2, "").toString());
+            ev("已发送结束帧，等待最终文字");
+        } catch (Throwable ignored) {}
+    }
+
+    private byte[] readExact(InputStream in, int len) throws IOException {
+        byte[] b = new byte[len];
+        int off = 0;
+        while (off < len) {
+            int n = in.read(b, off, len - off);
+            if (n < 0) throw new EOFException("ws-eof");
+            off += n;
+        }
+        return b;
+    }
+
+    private void startReadThread() {
+        readThread = new Thread(() -> {
+            try {
+                while (!settled && socketIn != null) {
+                    int h = socketIn.read();
+                    int h2 = socketIn.read();
+                    if (h < 0 || h2 < 0) throw new EOFException("ws-closed");
+                    int opcode = h & 0x0f;
+                    int len = h2 & 0x7f;
+                    if (len == 126) {
+                        byte[] ext = readExact(socketIn, 2);
+                        len = ((ext[0] & 0xff) << 8) | (ext[1] & 0xff);
+                    } else if (len == 127) {
+                        byte[] ext = readExact(socketIn, 8);
+                        long v = 0;
+                        for (int i = 0; i < 8; i++) v = (v << 8) | (ext[i] & 0xff);
+                        len = (int) v;
+                    }
+                    byte[] payload = readExact(socketIn, len);
+                    if (opcode == 9) {
+                        try { sendFrame(10, payload); } catch (Throwable ignored) {}
+                    } else if (opcode == 8) {
+                        break;
+                    } else if (opcode == 1) {
+                        handleServerText(new String(payload, "UTF-8"));
+                    }
+                }
+            } catch (Throwable t) {
+                if (!settled) {
+                    ev("读取结束:" + safeMsg(t));
+                    if (!settled) failCall("ws-read-failed:" + safeMsg(t));
+                }
+            }
+        }, "nsws-asr-read");
+        readThread.start();
+    }
+
+    private void handleServerText(String text) {
+        try {
+            JSONObject root = new JSONObject(text);
+            int code = root.optInt("code", -1);
+            String msg = root.optString("message", "");
+            if (code != 0) {
+                failCall("xfyun-" + code + (msg.isEmpty() ? "" : ":" + msg));
+                return;
+            }
+            JSONObject data = root.optJSONObject("data");
+            if (data == null) return;
+            int status = data.optInt("status", -1);
+            JSONObject result = data.optJSONObject("result");
+            if (result != null) {
+                JSONArray ws = result.optJSONArray("ws");
+                StringBuilder frameText = new StringBuilder();
+                if (ws != null) {
+                    for (int i = 0; i < ws.length(); i++) {
+                        JSONObject w = ws.optJSONObject(i);
+                        if (w == null) continue;
+                        JSONArray cw = w.optJSONArray("cw");
+                        if (cw == null) continue;
+                        for (int j = 0; j < cw.length(); j++) {
+                            JSONObject c = cw.optJSONObject(j);
+                            if (c == null) continue;
+                            String word = c.optString("w", "");
+                            if (!word.isEmpty()) frameText.append(word);
+                        }
+                    }
+                }
+                mergeText(frameText.toString());
+            }
+            if (status == 2) {
+                settle(partialText == null ? "" : partialText.trim());
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "handleServerText", t);
+        }
+    }
+
+    private void mergeText(String frameText) {
+        if (frameText == null || frameText.isEmpty()) return;
+        String p = partialText == null ? "" : partialText;
+        if (frameText.startsWith(p)) partialText = frameText;
+        else if (!p.startsWith(frameText)) partialText = p + frameText;
+        ev("识别中:" + partialText);
+    }
+
+    private void closeSocket() {
+        try { if (socketOut != null) socketOut.close(); } catch (Throwable ignored) {}
+        try { if (socketIn != null) socketIn.close(); } catch (Throwable ignored) {}
+        try { if (socket != null) socket.close(); } catch (Throwable ignored) {}
+        socket = null; socketIn = null; socketOut = null;
+    }
+
+    /* ---------------- TTS ---------------- */
+    @PluginMethod
+    public void speak(PluginCall call) {
+        String text = call.getString("text", "");
+        float rate = call.getFloat("rate", 1.0f);
+        float vol = call.getFloat("volume", 1.0f);
+        if (tts == null) {
+            final String ft = text; final float fr = rate; final float fv = vol;
+            tts = new TextToSpeech(getContext(), status -> {
+                if (status == TextToSpeech.SUCCESS) doSpeak(ft, fr, fv, call);
+                else call.reject("tts-init-failed");
+            });
+        } else doSpeak(text, rate, vol, call);
+    }
+
+    private void doSpeak(String text, float rate, float vol, PluginCall call) {
+        try {
+            int r = tts.setLanguage(Locale.SIMPLIFIED_CHINESE);
+            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED)
+                tts.setLanguage(Locale.CHINA);
+            tts.setSpeechRate(rate);
+            Bundle p = new Bundle();
+            p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, vol);
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, p, "nsw" + System.currentTimeMillis());
+            JSObject ret = new JSObject(); ret.put("ok", true); call.resolve(ret);
+        } catch (Exception e) { call.reject("tts-failed: " + e.getMessage()); }
+    }
+
+    @PluginMethod
+    public void checkAsr(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("backend", "xfyun-webapi");
+        ret.put("sdkInited", true);
+        ret.put("appid", APPID);
+        ret.put("writeCount", writeCount);
+        ret.put("writeErr", writeErr);
+        ret.put("audioBytes", audioBytes);
+        ret.put("lastEvent", lastEvent);
+        ret.put("eventAgeMs", lastEventAt > 0 ? (System.currentTimeMillis() - lastEventAt) : -1);
+        ret.put("partialText", partialText == null ? "" : partialText);
+        ret.put("recognizing", recognizing.get());
+        boolean mic = false;
+        try {
+            mic = androidx.core.content.ContextCompat.checkSelfPermission(
+                    getContext(), Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        } catch (Exception ignored) {}
+        ret.put("micGranted", mic);
+        call.resolve(ret);
+    }
+
+    /* ---------------- ASR ---------------- */
+    @PluginMethod
+    public void recognize(PluginCall call) {
+        if (recognizing.get()) {
+            long elapsed = System.currentTimeMillis() - recognizeStartTime;
+            if (elapsed > 20000) {
+                ev("检测到上次识别卡死(" + (elapsed / 1000) + "s)，强制复位");
+                settled = true; cancelGuard(); stopRecordThread(); closeSocket();
+                recognizing.set(false);
+            }
+        }
+        if (!recognizing.compareAndSet(false, true)) {
+            call.reject("asr-busy"); return;
+        }
+        boolean granted = false;
+        try {
+            granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                    getContext(), Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        } catch (Exception ignored) {}
+        if (granted) doRecognize(call);
+        else requestPermissionForAlias("microphone", call, "onMicPermission");
+    }
+
+    @PermissionCallback
+    private void onMicPermission(PluginCall call) {
+        if (getPermissionState("microphone") == PermissionState.GRANTED) doRecognize(call);
+        else { recognizing.set(false); call.reject("no-permission"); }
+    }
+
+    private void doRecognize(PluginCall call) {
+        pendingCall = call;
+        writeCount = 0; writeErr = 0; audioBytes = 0;
+        partialText = ""; settled = false;
+        finalSent.set(false);
+        recognizeStartTime = System.currentTimeMillis();
+        scheduleGuard(15000);
+        ev("正在连接讯飞…");
+        new Thread(() -> {
+            try {
+                openSocket();
+                startReadThread();
+                startRecordThread();
+            } catch (Throwable t) {
+                failCall("connect-failed:" + safeMsg(t));
+            }
+        }, "nsws-asr-start").start();
+    }
+
+    private void startRecordThread() {
+        stopRecordThread();
+        recording.set(true);
+        recordThread = new Thread(() -> {
+            AudioRecord rec = null;
+            boolean first = true;
+            try {
+                int rate = 16000, ch = AudioFormat.CHANNEL_IN_MONO, enc = AudioFormat.ENCODING_PCM_16BIT;
+                int min = AudioRecord.getMinBufferSize(rate, ch, enc);
+                if (min == AudioRecord.ERROR_BAD_VALUE || min <= 0) throw new IllegalStateException("audio-bad-value");
+                int bufSize = Math.max(min, 2560);
+                rec = new AudioRecord(MediaRecorder.AudioSource.MIC, rate, ch, enc, bufSize);
+                if (rec.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("audio-not-init");
+                audioRecord = rec;
+                rec.startRecording();
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO);
+                ev("已开麦，开始说话");
+                byte[] buf = new byte[1280];
+                while (recording.get() && !settled) {
+                    int n = rec.read(buf, 0, buf.length);
+                    if (n <= 0) {
+                        if (n == AudioRecord.ERROR_INVALID_OPERATION || n == AudioRecord.ERROR_BAD_VALUE) {
+                            ev("录音read错误:" + n); break;
+                        }
+                        continue;
+                    }
+                    byte[] chunk = new byte[n];
+                    System.arraycopy(buf, 0, chunk, 0, n);
+                    String b64 = android.util.Base64.encodeToString(chunk, android.util.Base64.NO_WRAP);
+                    if (first) { sendFirstFrame(b64); first = false; ev("首包已送出(" + n + "字节)"); }
+                    else sendJson(dataFrame(1, b64).toString());
+                    writeCount++; audioBytes += n;
+                    if (writeCount % 25 == 0) ev("已送" + writeCount + "包/" + (audioBytes / 1024) + "KB");
+                }
+                ev("录音结束，共" + writeCount + "包");
+                sendFinalFrame();
+            } catch (Throwable t) {
+                Log.e(TAG, "record thread", t);
+                failCall("record-failed:" + safeMsg(t));
+            } finally {
+                if (rec != null) {
+                    try { rec.stop(); } catch (Throwable ignored) {}
+                    try { rec.release(); } catch (Throwable ignored) {}
+                }
+                audioRecord = null;
+            }
+        }, "nsws-asr-record");
+        recordThread.start();
+    }
+
+    private void stopRecordThread() {
+        recording.set(false);
+        Thread t = recordThread;
+        recordThread = null;
+        if (t != null && t != Thread.currentThread()) {
+            try { t.join(800); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
+        AudioRecord ar = audioRecord;
+        if (ar != null) {
+            try { ar.stop(); } catch (Throwable ignored) {}
+            try { ar.release(); } catch (Throwable ignored) {}
+            audioRecord = null;
+        }
+    }
+
+    @PluginMethod
+    public void stop(PluginCall call) {
+        if (tts != null) tts.stop();
+        ev("收到stop，结束收音");
+        stopRecordThread();
+        sendFinalFrame();
+        if (!settled && pendingCall != null) scheduleGuard(6000);
+        JSObject ret = new JSObject(); ret.put("ok", true);
+        if (call != null) call.resolve(ret);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        settled = true;
+        cancelGuard();
+        stopRecordThread();
+        closeSocket();
+        if (tts != null) { tts.stop(); tts.shutdown(); tts = null; }
+        super.handleOnDestroy();
+    }
+}

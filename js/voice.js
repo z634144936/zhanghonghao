@@ -35,7 +35,13 @@ function _directPlugin(C){
     speak:o=>call('speak',o),
     recognize:o=>call('recognize',o),
     stop:o=>call('stop',o),
-    checkAsr:o=>call('checkAsr',o)
+    checkAsr:o=>call('checkAsr',o),
+    // v38：Capacitor 插件事件带插件名前缀；两种写法都试，确保原生进度能推到面板
+    addListener:(event,cb)=>{
+      if(!C || typeof C.addListener!=='function') throw new Error('no-add-listener');
+      try{ return C.addListener('NativeVoice:'+event,cb); }
+      catch(e){ return C.addListener(event,cb); }
+    }
   };
 }
 function getNativePlugin(){

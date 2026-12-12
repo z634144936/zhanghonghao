@@ -800,7 +800,7 @@ function startElderVoice(){
   NuwaAPI.stopSpeak();
   setListening(true);
   const hint=panel.querySelector('span');
-  if(hint) hint.textContent='🎙 正在准备识别…';
+  if(hint) hint.textContent='🎙 已开麦，请直接说话…';
 
   // v37：统一诊断窗——任何失败/空结果/超时都会调用，用户截图一次就能定死问题
   window.__nswAsrDiag=(reason)=>{
@@ -810,10 +810,12 @@ function startElderVoice(){
       return [
         '情况：'+reason,
         '原生桥：'+(window.Capacitor&&typeof window.Capacitor.nativePromise==='function'?'已连接':'未连接'),
+        '识别后端：'+(d.backend||'未知'),
         'SDK就绪：'+(d.sdkInited?'是':(d.initFailed?'否(密钥错)':'未知')),
         '麦克风：'+(d.micGranted?'已开':'未开'),
         '录音包数：'+((d.writeCount)!=null?d.writeCount:'?')+'，字节：'+((d.audioBytes)!=null?d.audioBytes:'?'),
         'write错误：'+((d.writeErr)!=null?d.writeErr:'?'),
+        '事件距今：'+((d.eventAgeMs)!=null?d.eventAgeMs+'ms':'?'),
         '识别到的字：'+(d.partialText||'（无）'),
         '最近步骤：'+((window.Voice&&window.__lastAsrStep)||d.lastEvent||'无'),
         '状态：'+(d.recognizing?'仍在识别':'已结束')
@@ -856,6 +858,11 @@ function startElderVoice(){
   if(recognizer){
     try{ recognizer.start(); }
     catch(e){ onDone(); if(window.__nswAsrDiag) window.__nswAsrDiag('启动失败：'+(e&&e.message||e)); }
+    // v38：原生事件即使没推过来，也要给老人明确反馈，绝不让界面停在"正在准备"
+    setTimeout(()=>{
+      const p=$('#asr-panel'); const s=p&&p.querySelector('span');
+      if(p&&!p.classList.contains('hidden')&&s&&/已开麦/.test(s.textContent)) s.textContent='🎙 正在听，说完松手';
+    },1200);
   }else{
     onDone();
     if(window.__nswAsrDiag) window.__nswAsrDiag('无可用识别通道');
@@ -922,20 +929,29 @@ if(_mic){
   });
 }
 
-// v34：监听原生推来的识别进度，实时显示到面板（包数/回调/write错误一眼可见）
+// v38：修复事件监听——Capacitor 插件事件必须带插件名前缀；插件对象与全局两种写法都绑。
 (function bindAsrEvents(){
+  const handler=d=>{
+    const msg=d&&d.msg; if(!msg) return;
+    window.__lastAsrStep=msg;
+    console.log('[asrEvent]',msg);
+    const panel=document.getElementById('asr-panel');
+    if(panel&&!panel.classList.contains('hidden')){
+      const span=panel.querySelector('span'); if(span) span.textContent='🎙 '+msg;
+    }
+  };
   try{
     const C=window.Capacitor;
-    if(!C||typeof C.addListener!=='function') return;
-    C.addListener('asrEvent',d=>{
-      const msg=d&&d.msg; if(!msg) return;
-      window.__lastAsrStep=msg;
-      console.log('[asrEvent]',msg);
-      const panel=document.getElementById('asr-panel');
-      if(panel&&!panel.classList.contains('hidden')){
-        const span=panel.querySelector('span'); if(span) span.textContent='🎙 '+msg;
-      }
-    });
+    const nv=window.Voice&&typeof Voice.getNativePlugin==='function'?Voice.getNativePlugin():null;
+    let bound=false;
+    if(nv&&typeof nv.addListener==='function'){
+      try{ const r=nv.addListener('asrEvent',handler); if(r&&typeof r.catch==='function') r.catch(()=>{}); bound=true; }catch(e){}
+    }
+    if(!bound&&C&&typeof C.addListener==='function'){
+      ['NativeVoice:asrEvent','asrEvent'].forEach(name=>{
+        try{ const r=C.addListener(name,handler); if(r&&typeof r.catch==='function') r.catch(()=>{}); }catch(e){}
+      });
+    }
   }catch(e){}
 })();
 $('#type-toggle').addEventListener('click',()=>{

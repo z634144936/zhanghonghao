@@ -3,10 +3,10 @@
 android/ 被 gitignore，CI 每次 cap add android 全新生成，故必须现场复制插件、注册、加权限。
 
 语音识别后端二选一（自动判定）：
-  A) 讯飞 SparkChain 在线听写：当 scripts/native/xfyun/ 下三元组齐全且两个 AAR 都在时启用
-     需要：appid.txt / apikey.txt / apisecret.txt / SparkChain.aar / Codec.aar
-  B) 系统识别（默认）：缺少上述任一文件时，保持原有系统 SpeechRecognizer 方案
-这样在用户补齐讯飞凭证前，构建出来的 APK 与现状完全一致，不会被破坏。
+  A) 讯飞语音听写 WebAPI（v38 起）：三元组齐全时启用，WebSocket 直连 ws-api.xfyun.cn。
+     需要：appid.txt / apikey.txt / apisecret.txt（apikey_alt.txt 可选，自动多组合探测）
+     不再依赖 SparkChain.aar / Codec.aar，也不依赖 SDK 的异步回调时序。
+  B) 系统识别（默认）：缺少三元组时，保持原有系统 SpeechRecognizer 方案。
 """
 import json, os, shutil
 
@@ -19,10 +19,7 @@ def _xfyun_ready():
     appid = _read(os.path.join(XF_DIR, 'appid.txt'))
     apikey = _read(os.path.join(XF_DIR, 'apikey.txt'))
     apisecret = _read(os.path.join(XF_DIR, 'apisecret.txt'))
-    aar1 = os.path.join(XF_DIR, 'SparkChain.aar')
-    aar2 = os.path.join(XF_DIR, 'Codec.aar')
-    ok = bool(appid and apikey and apisecret and os.path.exists(aar1) and os.path.exists(aar2))
-    return ok, appid, apikey, apisecret
+    return bool(appid and apikey and apisecret), appid, apikey, apisecret
 
 def main():
     app_id = json.load(open('capacitor.config.json', encoding='utf-8'))['appId']
@@ -32,13 +29,13 @@ def main():
 
     # 1) 复制插件源码：讯飞就绪则用 SparkChain 版，否则用系统版
     if xf_ready:
-        tpl = open('scripts/native/NativeVoiceXf.java', encoding='utf-8').read()
+        tpl = open('scripts/native/NativeVoiceXfWs.java', encoding='utf-8').read()
         xf_apikey_alt = _read(os.path.join(XF_DIR, 'apikey_alt.txt'))
         tpl = (tpl.replace('__XF_APPID__', xf_appid)
                   .replace('__XF_APIKEY__', xf_apikey)
                   .replace('__XF_APISECRET__', xf_apisecret)
                   .replace('__XF_APIKEY_ALT__', xf_apikey_alt))
-        print('ASR backend: XFYUN SPARKCHAIN (appid=%s, alt=%s)' % (xf_appid, bool(xf_apikey_alt)))
+        print('ASR backend: XFYUN WEBAPI (appid=%s, alt=%s)' % (xf_appid, bool(xf_apikey_alt)))
     else:
         tpl = open('scripts/native/NativeVoice.java', encoding='utf-8').read()
         print('ASR backend: SYSTEM (xfyun credentials/AAR not complete)')
@@ -134,23 +131,8 @@ def main():
     with open(p, 'w', encoding='utf-8') as f:
         f.write(s)
     print('Manifest patched')
-
-    # 4) 讯飞 SparkChain SDK 注入（仅当三元组+AAR齐全）
-    if xf_ready:
-        appdir = 'android/app'
-        libdir = os.path.join(appdir, 'libs')
-        os.makedirs(libdir, exist_ok=True)
-        for aar in ('SparkChain.aar', 'Codec.aar'):
-            shutil.copyfile(os.path.join(XF_DIR, aar), os.path.join(libdir, aar))
-
-        gradle = os.path.join(appdir, 'build.gradle')
-        g = open(gradle, encoding='utf-8').read()
-        if 'implementation files(' not in g or 'SparkChain.aar' not in g:
-            g = g.replace('dependencies {',
-                          'dependencies {\n    implementation files("libs/SparkChain.aar")\n    implementation files("libs/Codec.aar")', 1)
-        # 保留 java8（Capacitor 默认已开，保险起见）
-        open(gradle, 'w', encoding='utf-8').write(g)
-        print('XFYUN SparkChain SDK injected: 2 AAR + gradle deps')
+    # v38：WebAPI 版不再注入 SparkChain AAR；只用 Android 原生 HTTPS/WebSocket + INTERNET 权限。
+    # 这样 APK 更小，也不会再卡在 SDK 的初始化/回调时序上。
 
 if __name__ == '__main__':
     main()
