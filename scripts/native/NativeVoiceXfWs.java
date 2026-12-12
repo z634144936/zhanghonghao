@@ -5,7 +5,7 @@ import android.content.pm.PackageManager;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.AudioManager;
-import android.media.MediaPlayer;
+import android.media.AudioTrack;
 import android.media.MediaRecorder;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
@@ -25,8 +25,6 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -70,7 +68,7 @@ public class NativeVoice extends Plugin {
     private static final String APIKEY_ALT = "__XF_APIKEY_ALT__";
 
     private TextToSpeech tts;
-    private MediaPlayer ttsPlayer;
+    private AudioTrack ttsTrack;
     private volatile boolean ttsPlaying = false;
     private PluginCall pendingCall;
     private final AtomicBoolean recognizing = new AtomicBoolean(false);
@@ -515,8 +513,11 @@ public class NativeVoice extends Plugin {
 
             JSONObject common = new JSONObject(); common.put("app_id", APPID);
             JSONObject biz = new JSONObject();
-            biz.put("aue", "lame");                 // MP3 格式
-            biz.put("sfl", 1);                       // 第一个分片带头部
+            // v48：改用裸 PCM（aue=raw）。v47 的 MP3 分片是流式拼接，Android MediaPlayer
+            // 对这种非帧边界拼接的 MP3 解码兼容差，真机播放出来是乱码听不懂。
+            // 裸 PCM 用 AudioTrack 直接写，零解码，最可靠。
+            biz.put("aue", "raw");
+            biz.put("sfl", 1);
             biz.put("auf", "audio/L16;rate=16000");
             biz.put("vcn", TTS_VOICE);               // 精品女声
             // rate 前端传 0.72(慢)/0.85(正常)/1.0(快)；讯飞 speed 0-100，默认50
@@ -566,61 +567,61 @@ public class NativeVoice extends Plugin {
     }
 
     private void stopTtsPlayback() {
-        MediaPlayer mp = ttsPlayer;
-        ttsPlayer = null;
+        AudioTrack at = ttsTrack;
+        ttsTrack = null;
         ttsPlaying = false;
-        if (mp != null) {
-            try { if (mp.isPlaying()) mp.stop(); mp.release(); } catch (Throwable ignored) {}
+        if (at != null) {
+            try { if (at.getState() == AudioTrack.STATE_INITIALIZED) at.stop(); at.release(); } catch (Throwable ignored) {}
         }
         if (tts != null) { try { tts.stop(); } catch (Throwable ignored) {} }
     }
 
-    /* 把合成好的 MP3 写入缓存并播放；播放完成/失败都回调 call，
-       这样 JS 层 speak() 的 Promise 会等到真正读完才 resolve，口型同步才准。 */
-    private void playTts(byte[] mp3, float vol, PluginCall call) {
-        Runnable doPlay = () -> {
+    /* v48：用 AudioTrack 直接播放讯飞返回的裸 PCM（16kHz/16bit/mono），
+       彻底绕开 MediaPlayer 解码流式 MP3 的兼容问题。全部数据写入后按实际时长
+       post 一个收尾 resolve，让 JS 的口型动画等到读完。 */
+    private void playTts(byte[] pcm, float vol, PluginCall call) {
+        final int SR = 16000;
+        final float vv = (vol < 0f) ? 0f : (vol > 1f ? 1f : vol);
+        new Thread(() -> {
+            AudioTrack at = null;
             try {
-                File f = new File(getContext().getCacheDir(), "nsw_tts_" + System.currentTimeMillis() + ".mp3");
-                FileOutputStream fos = new FileOutputStream(f);
-                fos.write(mp3);
-                fos.close();
                 stopTtsPlayback();
-                MediaPlayer mp = new MediaPlayer();
-                ttsPlayer = mp;
-                mp.setDataSource(f.getAbsolutePath());
-                mp.setAudioStreamType(AudioManager.STREAM_MUSIC);
-                float vv = vol; if (vv < 0f) vv = 0f; if (vv > 1f) vv = 1f;
-                final float v = vv;
-                mp.setVolume(v, v);
-                mp.setOnCompletionListener(m -> {
-                    ttsPlaying = false;
-                    try { m.release(); } catch (Throwable ignored) {}
-                    if (ttsPlayer == m) ttsPlayer = null;
-                    try { f.delete(); } catch (Throwable ignored) {}
-                    JSObject ret = new JSObject(); ret.put("ok", true); ret.put("engine", "xfyun-online");
-                    if (call != null && !call.isReleased()) call.resolve(ret);
-                });
-                mp.setOnErrorListener((m, what, extra) -> {
-                    ttsPlaying = false;
-                    try { m.release(); } catch (Throwable ignored) {}
-                    if (ttsPlayer == m) ttsPlayer = null;
-                    try { f.delete(); } catch (Throwable ignored) {}
-                    ev("真人音色播放失败 what=" + what + "，降级系统音");
-                    speakSystem(call.getString("text", ""), 1.0f, v, call);
-                    return true;
-                });
-                mp.prepare();
+                int minBuf = AudioTrack.getMinBufferSize(SR, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+                int bufSize = Math.max(minBuf, Math.max(4096, pcm.length));
+                at = new AudioTrack(AudioManager.STREAM_MUSIC, SR,
+                        AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                        bufSize, AudioTrack.MODE_STREAM);
+                ttsTrack = at;
+                at.setVolume(vv);
+                at.play();
                 ttsPlaying = true;
-                mp.start();
+                ev("真人音色开始播放 " + (pcm.length / 1024) + "KB PCM");
+                int off = 0;
+                while (off < pcm.length && ttsPlaying && at == ttsTrack) {
+                    int chunk = Math.min(4096, pcm.length - off);
+                    int n = at.write(pcm, off, chunk);
+                    if (n <= 0) break;
+                    off += n;
+                }
+                long playMs = (long) (pcm.length / 2.0 / SR * 1000);
+                if (playMs < 300) playMs = 300;
+                final AudioTrack ref = at;
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                    ttsPlaying = false;
+                    try { if (ref.getState() == AudioTrack.STATE_INITIALIZED) ref.stop(); ref.release(); } catch (Throwable ignored) {}
+                    if (ttsTrack == ref) ttsTrack = null;
+                    JSObject ret = new JSObject(); ret.put("ok", true); ret.put("engine", "xfyun-pcm");
+                    if (call != null && !call.isReleased()) call.resolve(ret);
+                }, playMs + 120);
             } catch (Throwable t) {
                 ttsPlaying = false;
+                if (at != null) { try { at.release(); } catch (Throwable ignored) {} }
+                if (ttsTrack == at) ttsTrack = null;
                 ev("真人音色播放异常:" + safeMsg(t));
-                speakSystem(call.getString("text", ""), 1.0f, vol, call);
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
+                        speakSystem(call.getString("text", ""), 1.0f, vv, call));
             }
-        };
-        android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
-        if (h.getLooper() == android.os.Looper.myLooper()) doPlay.run();
-        else h.post(doPlay);
+        }, "nsws-tts-play").start();
     }
 
     /* 降级：系统自带合成音（老路径），保留保证任何情况下都能出声 */
