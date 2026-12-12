@@ -153,9 +153,11 @@ public class NativeVoice extends Plugin {
     }
 
     private String[][] credentialCombos() {
+        // v40：本地实测已确认唯一正确组合——apiKey=5aaa...(apikey.txt)，
+        // apiSecret=ZTYx...(apisecret.txt)。放首位命中，其余仅作兜底。
         return new String[][] {
-                { APIKEY_ALT, APISECRET },
                 { APIKEY, APISECRET },
+                { APIKEY_ALT, APISECRET },
                 { APISECRET, APIKEY_ALT },
                 { APISECRET, APIKEY },
                 { APIKEY, APIKEY_ALT },
@@ -199,7 +201,11 @@ public class NativeVoice extends Plugin {
         String signData = "host: " + HOST + "\ndate: " + date + "\nGET " + PATH + " HTTP/1.1";
         String sig = hmacSha256(signData, apiSecret);
         // 说明：signature 必须用 API Secret 计算，apiKey 只放进 api_key 参数。
-        String auth = "api_key=\"" + apiKey + "\", algorithm=\"hmac-sha256\", headers=\"host date request-line\", signature=\"" + sig + "\"";
+        String authOrigin = "api_key=\"" + apiKey + "\", algorithm=\"hmac-sha256\", headers=\"host date request-line\", signature=\"" + sig + "\"";
+        // v40 关键修复：讯飞 IAT WebAPI 要求 authorization 先做 Base64 编码，再放进 URL。
+        // 之前直接明文 urlencode，讯飞返回 401{"message":"Unauthorized"}，导致永远卡在"正在连接讯飞"。
+        // 本地用真实凭证实测：Base64 后握手返回 101 Switching Protocols，且收到 code=0/status=2 最终结果帧。
+        String auth = android.util.Base64.encodeToString(authOrigin.getBytes("UTF-8"), android.util.Base64.NO_WRAP);
         String target = PATH + "?authorization=" + enc(auth) + "&date=" + enc(date) + "&host=" + enc(HOST);
 
         SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
