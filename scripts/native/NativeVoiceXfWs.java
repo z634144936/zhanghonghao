@@ -16,6 +16,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -50,7 +51,7 @@ import javax.net.ssl.SSLSocketFactory;
         requestCodes = {1001},
         permissions = { @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO }) }
 )
-public class NativeVoiceXfWs extends Plugin {
+public class NativeVoice extends Plugin {
     private static final String TAG = "NSW-ASR-WS";
     private static final String HOST = "ws-api.xfyun.cn";
     private static final String PATH = "/v2/iat";
@@ -150,7 +151,7 @@ public class NativeVoiceXfWs extends Plugin {
         c.reject(code);
     }
 
-    private String[] credentialCombos() {
+    private String[][] credentialCombos() {
         return new String[][] {
                 { APIKEY_ALT, APISECRET },
                 { APIKEY, APISECRET },
