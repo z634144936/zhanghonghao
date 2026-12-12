@@ -114,6 +114,11 @@ function showScreen(id){
   if(id==='el-match3'){ if(!window.M3) m3New(); }
   if(id!=='el-goldminer' && window.GM) GM.stop();
   if(id==='el-goldminer') GM.start();
+  // 游戏背景音乐：进入消消乐/黄金矿工播放，离开则停止
+  if(window.GameAudio){
+    if(id==='el-match3' || id==='el-goldminer'){ try{ window.GameAudio.bgmStart(); }catch(e){} }
+    else { try{ window.GameAudio.bgmStop(); }catch(e){} }
+  }
   if(id==='fam-home') renderFamilyHome();
   if(id==='fam-msg'){ renderFamilyChat('family'); clearFamilyUnread('family'); }
   if(id==='fam-remind') renderFamilyReminders();

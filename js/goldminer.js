@@ -18,6 +18,9 @@
 
   var G = { onToast: null, onCheer: null, onWin: null, onLose: null, onScore: null, onTime: null };
 
+  /* 音效（GameAudio 缺失时静默降级） */
+  function sfx(name, arg) { try { if (window.GameAudio) window.GameAudio.play(name, arg); } catch (e) {} }
+
   var canvas, ctx, raf = null, lastTs = 0, running = false;
   var state = {
     level: 1, score: 0, target: 300, timeLeft: 90,
@@ -284,6 +287,7 @@
           if (hit) {
             state.grabbed = hit;
             state.phase = 'retract';
+            sfx('swap');               // 抓到物体的"咔"声
           } else if (state.ropeLen > MAX_LEN || tip.y > H - 6 || tip.x < 6 || tip.x > W - 6) {
             state.phase = 'retract';
           }
@@ -294,6 +298,7 @@
             if (state.grabbed) {
               state.score += state.grabbed.kind.value;
               state.grabbed.dead = true;
+              sfx('match', state.grabbed.kind.shape === 'gem' ? 5 : (state.grabbed.kind.value >= 200 ? 3 : 1)); // 得分音
               if (G.onCheer) {
                 var nm = state.grabbed.kind.shape === 'gem' ? '钻石' : (state.grabbed.kind.shape === 'rock' ? '石头' : '金子');
                 G.onCheer('抓到' + nm + ' 啦，加 ' + state.grabbed.kind.value + ' 分！');
@@ -323,6 +328,7 @@
   }
 
   function dropHook() {
+    try { if (window.GameAudio) { window.GameAudio.unlock(); window.GameAudio.bgmStart(); } } catch (e) {}
     if (state.over || state.phase !== 'swing') return;
     state.phase = 'extend';
     emitHUD();
@@ -343,6 +349,7 @@
     state.bombs--;
     state.ropeLen = Math.max(0, state.ropeLen - 120);
     emitHUD();
+    sfx('ice');                        // 爆炸声
     if (G.onCheer) G.onCheer('轰！把石头炸掉咯～');
   }
 
@@ -351,6 +358,7 @@
     state.over = true;
     state.phase = 'over';
     emitHUD();
+    sfx(win ? 'win' : 'lose');
     if (win) {
       var id = state.level;
       state.unlocked = Math.max(state.unlocked, Math.min(20, id + 1));

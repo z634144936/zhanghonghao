@@ -9,6 +9,21 @@
   var MAX_LEVEL = 500;
   var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
 
+  /* ---------- 音效（GameAudio 缺失时静默降级，不影响游戏） ---------- */
+  function sfx(name, arg) {
+    try { if (window.GameAudio) window.GameAudio.play(name, arg); } catch (e) {}
+  }
+  function showCombo(n) {
+    var board = document.getElementById('m3-board');
+    if (!board || n < 2) return;
+    var old = board.querySelector('.m3-combo'); if (old) old.parentNode.removeChild(old);
+    var el = document.createElement('div');
+    el.className = 'm3-combo';
+    el.textContent = '连消 ×' + n + '！';
+    board.appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 950);
+  }
+
   /* ---------- 存档 ---------- */
   function loadSave() {
     try {
@@ -331,10 +346,18 @@
   /* ---------- 消除执行 ---------- */
   function clearSet(toClear, comboNum, specials) {
     var lv = state.level;
+    var hasIce = false, hasVenom = false;
     toClear.forEach(function (p) {
       var cell = state.grid[p.r][p.c];
-      if (cell) cell.clearing = true;
+      if (cell) {
+        cell.clearing = true;
+        if (cell.ice > 0) hasIce = true;
+        if (cell.venom) hasVenom = true;
+      }
     });
+    sfx('match', comboNum);            // 消除音：连消越高音调越高
+    if (hasIce) sfx('ice');            // 敲冰碎裂音
+    if (hasVenom) sfx('venom');        // 毒液清除音（复用 nope 轻音）
     render();
     return sleep(state.fast ? 0 : 220).then(function () {
       toClear.forEach(function (p) {
@@ -382,9 +405,9 @@
       matches.forEach(function (grp) {
         var mid = grp.center ? { r: grp.center[0], c: grp.center[1] }
           : grp.cells[Math.floor(grp.cells.length / 2)];
-        if (grp.len >= 5) specials.push({ r: mid.r, c: mid.c, type: 'bird', color: grp.color });
-        else if (grp.isL) specials.push({ r: mid.r, c: mid.c, type: 'bomb', color: grp.color });
-        else if (grp.len === 4) specials.push({ r: mid.r, c: mid.c, type: grp.dir === 'h' ? 'h' : 'v', color: grp.color });
+        if (grp.len >= 5) { specials.push({ r: mid.r, c: mid.c, type: 'bird', color: grp.color }); sfx('special'); }
+        else if (grp.isL) { specials.push({ r: mid.r, c: mid.c, type: 'bomb', color: grp.color }); sfx('special'); }
+        else if (grp.len === 4) { specials.push({ r: mid.r, c: mid.c, type: grp.dir === 'h' ? 'h' : 'v', color: grp.color }); sfx('special'); }
         grp.cells.forEach(function (p) { addClear(p.r, p.c, null, toClear); });
       });
       var q = toClear.slice();
@@ -398,7 +421,7 @@
       matches = findMatches();
     }
     state.combo = 0;
-    if (comboNum > 1 && M3.onCombo) M3.onCombo(comboNum);
+    if (comboNum > 1) { showCombo(comboNum); if (M3.onCombo) M3.onCombo(comboNum); }
   }
 
   /* ---------- 交换 ---------- */
@@ -413,6 +436,7 @@
       return;
     }
     state.busy = true; state.sel = null; state.hintCells = [];
+    sfx('swap');                      // 交换音
     state.grid[a.r][a.c] = cb; state.grid[b.r][b.c] = ca;
     render(); await sleep(state.fast ? 0 : 130);
 
@@ -433,6 +457,7 @@
         state.grid[a.r][a.c] = ca; state.grid[b.r][b.c] = cb;
         render(); await sleep(state.fast ? 0 : 130);
         state.busy = false;
+        sfx('nope');                  // 换不掉：轻轻的提示音
         if (M3.onToast) M3.onToast('这样换消不掉，换相邻的试试～');
         return;
       }
@@ -493,11 +518,13 @@
       save.stars[id] = Math.max(save.stars[id] || 0, stars);
       if (id >= save.unlocked) save.unlocked = Math.min(MAX_LEVEL, id + 1);
       persist();
+      sfx('win');                     // 通关欢快音
       if (M3.onWin) M3.onWin(id, stars, state.score, state.moves);
       return;
     }
     if (state.moves <= 0) {
       state.over = true;
+      sfx('lose');                    // 失败音
       if (M3.onLose) M3.onLose(state.level.id, state.score);
     }
   }
@@ -509,11 +536,28 @@
     else if (cell.c >= 0) {
       cls += ' a' + cell.c;
       inner = ANIMALS[cell.c];
-      if (cell.sp) { inner = '<b class="fx">' + FX_ICON[cell.sp] + '</b>'; cls += ' sp'; }
+      if (cell.sp) { inner = '<b class="fx">' + FX_ICON[cell.sp] + '</b>' + inner; cls += ' sp'; }
     } else cls += ' empty';
-    if (cell.ice > 0) { cls += ' icy'; inner += '<i class="ov ice">' + cell.ice + '</i>'; }
-    if (cell.vine) { cls += ' vine'; inner += '<i class="ov">🔒</i>'; }
-    if (cell.venom) { cls += ' venom'; inner += '<i class="ov">🦠</i>'; }
+    // 豆荚加发光
+    if (cell.bean) cls += ' bean-cell';
+    // 动物头顶盖一层冰（半透明，能看到下面的动物），双层冰更厚
+    if (cell.ice > 0) {
+      inner += '<span class="ice-plate' + (cell.ice > 1 ? ' lv2' : '') + '">'
+        + '<i class="ice-crack"></i><i class="ice-crack c2"></i>'
+        + '<b class="ice-num">' + cell.ice + '</b></span>';
+    }
+    // 毒液冒泡覆盖层
+    if (cell.venom) inner += '<span class="ven-plate"></span>';
+    // 藤蔓缠绕覆盖层
+    if (cell.vine) inner += '<span class="vin-plate"><b>🔒</b></span>';
+    // 敲碎瞬间：冰渣飞散 + 冰层碎裂动画
+    if (cell.clearing && cell.ice > 0) {
+      cls += ' shattering';
+      inner += '<span class="shards">'
+        + '<i class="shard s1"></i><i class="shard s2"></i><i class="shard s3"></i>'
+        + '<i class="shard s4"></i><i class="shard s5"></i><i class="shard s6"></i></span>';
+    }
+    if (cell.clearing && cell.venom) cls += ' ven-pop';
     if (cell.clearing) cls += ' clearing';
     if (state.sel && state.sel.r === r && state.sel.c === c) cls += ' sel';
     if (state.hintCells.some(function (p) { return p.r === r && p.c === c; })) cls += ' hint';
@@ -596,6 +640,7 @@
           return null;
         }
         board.addEventListener('click', function (e) {
+          try { if (window.GameAudio) { window.GameAudio.unlock(); window.GameAudio.bgmStart(); } } catch (er) {}
           if (Date.now() < clickLockedUntil) return;   // 滑动产生的合成点击，忽略
           var el = e.target.closest('.m3cell');
           if (!el) return;
@@ -643,7 +688,22 @@
         board.addEventListener('touchcancel', function () { tStart = null; });
       }
       var q = function (s) { return document.querySelector(s); };
+      // 音效开关按钮（若存在）
+      var au = q('#m3-audio-toggle');
+      if (au) {
+        function paintAudioBtn() {
+          var on = window.GameAudio && window.GameAudio.enabled;
+          au.textContent = on ? '🔊 音效' : '🔇 静音';
+          if (au.classList) au.classList.toggle('off', !on);
+        }
+        paintAudioBtn();
+        au.addEventListener('click', function () {
+          if (window.GameAudio) { window.GameAudio.unlock(); var on = window.GameAudio.toggle(); if (on) window.GameAudio.bgmStart(); }
+          paintAudioBtn();
+        });
+      }
       if (q('#m3-hint')) q('#m3-hint').addEventListener('click', function () {
+        sfx('click');
         if (state.busy || state.over) return;
         var h = findHint();
         if (!h) { if (M3.onToast) M3.onToast('现在没有能消的，重排一下吧'); return; }
@@ -651,12 +711,14 @@
         setTimeout(function () { state.hintCells = []; render(); }, 2600);
       });
       if (q('#m3-shuffle')) q('#m3-shuffle').addEventListener('click', function () {
+        sfx('click');
         if (state.busy || state.over) return;
         reshuffle(state.grid, state.level, true);
         state.sel = null; state.hintCells = []; render();
         if (M3.onToast) M3.onToast('重新排好啦～');
       });
       if (q('#m3-addmove')) q('#m3-addmove').addEventListener('click', function () {
+        sfx('click');
         if (state.busy || state.over) return;
         state.moves += 5; updateHUD();
         if (M3.onToast) M3.onToast('加 5 步，加油！');
@@ -665,6 +727,8 @@
 
     start: function (levelId) {
       state.fast = this.fast;
+      // 进入游戏即尝试开启背景音乐（WebAudio 需用户手势解锁，未解锁时静默等待首次点击）
+      try { if (window.GameAudio) window.GameAudio.bgmStart(); } catch (e) {}
       var lv = LEVELS[levelId - 1];
       if (!lv) return;
       state.level = lv;

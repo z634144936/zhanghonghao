@@ -348,19 +348,47 @@ body.native-full #el-chat .chat-controls .chat-extra{margin-top:0;margin-bottom:
 .m3-hud-label{font-size:11px;color:var(--brown2);font-weight:700;white-space:nowrap}
 /* 8×8 棋盘 */
 #m3-board{grid-template-columns:repeat(8,1fr);gap:3px;padding:8px;position:relative}
-.m3cell{aspect-ratio:1;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:clamp(18px,5.2vw,30px);position:relative;user-select:none;transition:transform .12s;background:linear-gradient(160deg,#FFFDF8,#F6EDE0);box-shadow:inset 0 -2px 0 rgba(150,110,70,.08)}
+.m3cell{aspect-ratio:1;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:clamp(24px,9vw,42px);line-height:1;position:relative;user-select:none;transition:transform .12s;background:linear-gradient(160deg,#FFFDF8,#F6EDE0);box-shadow:inset 0 -2px 0 rgba(150,110,70,.08)}
 .m3cell.a0{background:#F3E4F7}.m3cell.a1{background:#FFE9D6}.m3cell.a2{background:#E3F0E0}.m3cell.a3{background:#E1F2F4}.m3cell.a4{background:#FDE4E4}.m3cell.a5{background:#FFF1D6}
-.m3cell.sel{outline:3px solid var(--orange);outline-offset:-2px;transform:scale(1.06)}
+.m3cell.sel{outline:3px solid var(--orange);outline-offset:-2px;transform:scale(1.08);z-index:2}
 .m3cell.hint{outline:3px solid #FFD166;outline-offset:-2px;animation:pulse .6s infinite alternate}
-.m3cell.icy{background-image:linear-gradient(135deg,rgba(190,225,245,.75),rgba(225,242,252,.75))}
-.m3cell.venom{background-image:linear-gradient(135deg,rgba(150,80,170,.35),rgba(180,110,200,.3))}
-.m3cell.bean{background:#FFF6E0}
-.m3cell .fx{position:absolute;right:1px;top:0;font-size:12px;color:#E0522C;text-shadow:0 1px 0 #fff}
-.m3cell .ov{position:absolute;left:1px;bottom:0;font-size:11px;font-style:normal;line-height:1}
-.m3cell .ov.ice{color:#2F7FA8;font-weight:900;font-style:normal}
-.m3cell.clearing{animation:m3Pop .22s ease-out forwards}
+/* ===== v53 特效：动物头上盖冰、敲碎冰渣飞散、毒液冒泡、藤蔓缠绕、豆荚发光 ===== */
+.ice-plate{position:absolute;inset:0;border-radius:11px;z-index:3;pointer-events:none;overflow:hidden;
+  background:linear-gradient(135deg,rgba(214,240,252,.9) 0%,rgba(163,211,237,.74) 48%,rgba(224,245,254,.92) 100%);
+  box-shadow:inset 0 0 0 2px rgba(255,255,255,.7),inset 0 2px 6px rgba(255,255,255,.6),inset 0 -3px 6px rgba(120,170,200,.38)}
+.ice-plate:before{content:"";position:absolute;left:-12%;top:10%;width:124%;height:14%;background:rgba(255,255,255,.55);transform:rotate(-28deg);border-radius:50%}
+.ice-crack{position:absolute;background:rgba(255,255,255,.66);height:2px;transform-origin:left center;border-radius:2px;left:14%;top:30%;width:46%;transform:rotate(34deg)}
+.ice-crack.c2{left:42%;top:64%;width:38%;transform:rotate(-42deg)}
+.ice-plate.lv2{background:linear-gradient(135deg,rgba(178,216,238,.95),rgba(118,178,209,.88),rgba(193,226,242,.96));box-shadow:inset 0 0 0 3px rgba(255,255,255,.8),inset 0 -4px 8px rgba(80,140,180,.5)}
+.ice-num{position:absolute;right:3px;bottom:1px;font-size:12px;font-weight:900;color:#17658E;text-shadow:0 1px 0 #fff;z-index:6}
+.ven-plate{position:absolute;inset:0;border-radius:11px;z-index:3;pointer-events:none;overflow:hidden;
+  background:radial-gradient(circle at 32% 30%,rgba(196,126,216,.52),rgba(120,60,150,.58));box-shadow:inset 0 0 0 2px rgba(214,164,234,.55)}
+.ven-plate:after{content:"";position:absolute;inset:0;border-radius:11px;
+  background:radial-gradient(circle at 70% 68%,rgba(255,255,255,.45) 0 3px,transparent 4px),radial-gradient(circle at 30% 58%,rgba(255,255,255,.32) 0 2px,transparent 3px),radial-gradient(circle at 55% 25%,rgba(255,255,255,.3) 0 2px,transparent 3px);
+  animation:venBubble 1.4s ease-in-out infinite alternate}
+@keyframes venBubble{from{transform:translateY(3px);opacity:.55}to{transform:translateY(-3px);opacity:1}}
+.vin-plate{position:absolute;inset:0;border-radius:11px;z-index:3;pointer-events:none;
+  box-shadow:inset 0 0 0 3px #6FB45A,inset 0 0 0 5px rgba(110,180,90,.3);background:repeating-linear-gradient(45deg,transparent 0 9px,rgba(110,180,90,.12) 9px 13px)}
+.vin-plate b{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:15px;text-shadow:0 1px 2px rgba(0,0,0,.25)}
+.bean-cell{background:#FFF3CF!important;box-shadow:inset 0 0 0 2px #FFD36E,0 0 10px rgba(255,190,60,.45)!important;animation:beanShine 1.3s ease-in-out infinite alternate}
+@keyframes beanShine{from{box-shadow:inset 0 0 0 2px #FFD36E,0 0 6px rgba(255,190,60,.35)}to{box-shadow:inset 0 0 0 2px #FFE09A,0 0 16px rgba(255,190,60,.75)}}
+.m3cell.sp .fx{position:absolute;right:0;top:-1px;font-size:15px;color:#E0522C;text-shadow:0 1px 0 #fff;z-index:5;animation:spPulse .9s ease-in-out infinite alternate}
+@keyframes spPulse{from{transform:scale(1)}to{transform:scale(1.22)}}
+.m3cell.clearing{animation:m3Pop .22s ease-out forwards;z-index:4}
 @keyframes m3Pop{to{transform:scale(.2);opacity:0}}
-.m3cell.vine{box-shadow:inset 0 0 0 2px #7CB86B}
+.m3cell.shattering .ice-plate{animation:iceShatter .22s ease-out forwards}
+@keyframes iceShatter{0%{opacity:1;transform:scale(1)}35%{opacity:1;transform:scale(1.14) rotate(-3deg)}100%{opacity:0;transform:scale(1.35) rotate(9deg)}}
+.m3cell.ven-pop .ven-plate{animation:venPop .22s ease-out forwards}
+@keyframes venPop{to{opacity:0;transform:scale(1.4)}}
+.shards{position:absolute;inset:0;z-index:5;pointer-events:none}
+.shard{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4px;background:linear-gradient(135deg,#fff,#bfe6f7);border:1px solid rgba(120,180,210,.65);border-radius:2px;opacity:0;animation:shardFly .24s ease-out forwards}
+@keyframes shardFly{0%{opacity:1;transform:translate(0,0) rotate(0) scale(1)}100%{opacity:0;transform:translate(var(--tx),var(--ty)) rotate(var(--tr)) scale(.35)}}
+.shard.s1{--tx:-27px;--ty:-23px;--tr:120deg}.shard.s2{--tx:26px;--ty:-24px;--tr:-140deg}.shard.s3{--tx:-28px;--ty:24px;--tr:90deg}
+.shard.s4{--tx:27px;--ty:25px;--tr:-110deg}.shard.s5{--tx:0;--ty:-32px;--tr:180deg}.shard.s6{--tx:0;--ty:32px;--tr:60deg}
+/* 连消大字 */
+.m3-combo{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);z-index:20;pointer-events:none;
+  font-size:clamp(30px,10vw,56px);font-weight:900;color:#FFF3B0;-webkit-text-stroke:2px #E0522C;text-shadow:0 4px 10px rgba(180,60,20,.55);white-space:nowrap;animation:comboPop .9s ease-out forwards}
+@keyframes comboPop{0%{opacity:0;transform:translate(-50%,-50%) scale(.4) rotate(-8deg)}30%{opacity:1;transform:translate(-50%,-50%) scale(1.18) rotate(3deg)}70%{opacity:1;transform:translate(-50%,-60%) scale(1)}100%{opacity:0;transform:translate(-50%,-95%) scale(.9)}}
 
 /* ============ P9 小屋 ============ */
 .favor-mini{font-weight:800;color:var(--orange-d)}
