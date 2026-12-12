@@ -63,16 +63,75 @@ public class NativeVoice extends Plugin {
     private volatile int writeErr = 0;
     private volatile long audioBytes = 0;
     private volatile String lastEvent = "idle";
+    private volatile long lastEventAt = 0;
+    // v37：确定性结算——不依赖讯飞回调，到点必给结果，彻底根治"按住没反应"
+    private volatile String partialText = "";
+    private volatile boolean settled = false;
+    private volatile long recognizeStartTime = 0;
+    private android.os.Handler mainHandler = null;
+    private Runnable settleGuard = null;
 
     /** 把识别过程实时推给前端面板（一次定位，不再黑盒猜） */
     private void ev(String s) {
         lastEvent = s;
+        lastEventAt = System.currentTimeMillis();
         Log.i(TAG, "EV " + s);
         try {
             JSObject d = new JSObject();
             d.put("msg", s);
             notifyListeners("asrEvent", d);
         } catch (Throwable ignored) {}
+    }
+
+    /** v37：兜底定时器——delayMs 后若 pendingCall 还没结算，强制给结果，绝不无限挂起 */
+    private void scheduleGuard(long delayMs) {
+        cancelGuard();
+        if (mainHandler == null) mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        settleGuard = new Runnable() {
+            @Override public void run() {
+                settleGuard = null;
+                if (settled) return;
+                // 云端没回 status==2：用已收集到的中间文本兜底；没有就明确报错
+                String t = partialText == null ? "" : partialText.trim();
+                ev("兜底结算(" + delayMs + "ms) 文本=" + (t.isEmpty()?"(空)":t));
+                if (!t.isEmpty()) settle(t);
+                else failCall("xfyun-no-result:包" + writeCount + "/字节" + audioBytes + "/最后事件" + lastEvent);
+            }
+        };
+        mainHandler.postDelayed(settleGuard, delayMs);
+    }
+    private void cancelGuard() {
+        if (mainHandler != null && settleGuard != null) mainHandler.removeCallbacks(settleGuard);
+        settleGuard = null;
+    }
+
+    /** v37：统一成功结算——无论从回调还是兜底进来，只结算一次 */
+    private void settle(String text) {
+        if (settled) return;
+        settled = true;
+        cancelGuard();
+        recognizing.set(false);
+        PluginCall c = pendingCall;
+        pendingCall = null;
+        stopRecordThread();
+        if (c == null || c.isReleased()) return;
+        JSObject ret = new JSObject();
+        ret.put("text", text == null ? "" : text);
+        c.resolve(ret);
+    }
+
+    /** v37：统一失败结算 */
+    private void failCall(String code) {
+        if (settled) return;
+        settled = true;
+        cancelGuard();
+        recognizing.set(false);
+        PluginCall c = pendingCall;
+        pendingCall = null;
+        stopRecordThread();
+        ev("失败:" + code);
+        if (c == null || c.isReleased()) return;
+        c.reject(code);
     }
 
     /* ---------------- SDK 初始化（全局一次，多凭证组合自动探测） ---------------- */
@@ -167,6 +226,9 @@ public class NativeVoice extends Plugin {
         ret.put("writeErr", writeErr);
         ret.put("audioBytes", audioBytes);
         ret.put("lastEvent", lastEvent);
+        ret.put("eventAgeMs", lastEventAt > 0 ? (System.currentTimeMillis() - lastEventAt) : -1);
+        ret.put("partialText", partialText == null ? "" : partialText);
+        ret.put("recognizing", recognizing.get());
         boolean mic = false;
         try {
             mic = androidx.core.content.ContextCompat.checkSelfPermission(
@@ -179,6 +241,15 @@ public class NativeVoice extends Plugin {
     /* ---------------- ASR ---------------- */
     @PluginMethod
     public void recognize(PluginCall call) {
+        // v37：上次识别若因云端不回调卡死，25 秒后强制复位，避免"以后每次按住都没反应"
+        if (recognizing.get()) {
+            long elapsed = System.currentTimeMillis() - recognizeStartTime;
+            if (elapsed > 25000) {
+                ev("检测到上次识别卡死(" + (elapsed/1000) + "s)，强制复位");
+                settled = true; cancelGuard(); stopRecordThread();
+                recognizing.set(false);
+            }
+        }
         if (!recognizing.compareAndSet(false, true)) {
             call.reject("asr-busy"); return;
         }
@@ -207,13 +278,15 @@ public class NativeVoice extends Plugin {
     private void doRecognize(PluginCall call) {
         pendingCall = call;
         writeCount = 0; writeErr = 0; audioBytes = 0;
+        partialText = ""; settled = false;
+        recognizeStartTime = System.currentTimeMillis();
+        scheduleGuard(15000); // 15 秒总兜底：即使云端一次回调都不来，也必出结果
         ev("识别启动中");
         final int initRet = initSdk();
         if (initRet != 0) {
             recognizing.set(false);
             ev("SDK初始化失败:" + initRet);
-            call.reject("xfyun-init-failed-" + initRet);
-            pendingCall = null;
+            failCall("xfyun-init-failed-" + initRet);
             return;
         }
         ev("SDK就绪,创建会话");
@@ -223,39 +296,21 @@ public class NativeVoice extends Plugin {
                 asr = new ASR();
                 final PluginCall active = pendingCall;
                 asr.registerCallbacks(new AsrCallbacks() {
-                    private volatile boolean done = false;
-                    private void finish(String text) {
-                        if (done) return;
-                        done = true;
-                        ev("拿到结果:" + (text == null ? "" : text));
-                        recognizing.set(false);
-                        PluginCall c = pendingCall;
-                        pendingCall = null;
-                        stopRecordThread();
-                        if (c == null || c.isReleased()) return;
-                        JSObject ret = new JSObject();
-                        ret.put("text", text == null ? "" : text);
-                        c.resolve(ret);
-                    }
-                    private void fail(String code) {
-                        if (done) return;
-                        done = true;
-                        ev("失败:" + code);
-                        recognizing.set(false);
-                        PluginCall c = pendingCall;
-                        pendingCall = null;
-                        stopRecordThread();
-                        if (c == null || c.isReleased()) return;
-                        c.reject(code);
-                    }
                     @Override public void onResult(ASR.ASRResult result, Object tag) {
                         try {
                             int status = result.getStatus();
                             String txt = result.getBestMatchText();
                             ev("回调status=" + status + " (包" + writeCount + ")");
                             Log.d(TAG, "onResult status=" + status + " text=" + txt);
+                            // v37：保留最长的一次文本做兜底（status 0/1/2 都可能是有效识别）
+                            if (txt != null && txt.trim().length() > partialText.length()) {
+                                partialText = txt.trim();
+                            }
                             if (status == 2) {
-                                finish(txt);  // 最后一包是完整文本
+                                // v37：即使 status==2 文本为空，也用 partialText 兜底，不空手返回
+                                String finalText = (txt != null && txt.trim().length() > 0) ? txt.trim() : partialText;
+                                ev("最终结果:" + (finalText.isEmpty() ? "(空)" : finalText));
+                                settle(finalText);
                                 try { if (asr != null) asr.stop(false); } catch (Exception ignored) {}
                             }
                         } catch (Throwable t) { Log.e(TAG, "onResult err", t); }
@@ -264,10 +319,16 @@ public class NativeVoice extends Plugin {
                         int code = error != null ? error.getCode() : -1;
                         String msg = error != null ? error.getErrMsg() : "";
                         Log.e(TAG, "onError code=" + code + " msg=" + msg);
-                        fail("xfyun-" + code + (msg == null || msg.isEmpty() ? "" : ":" + msg));
+                        // v37：报错时若已有识别文本，直接采用（很多人是说完才报错，文本已可用）
+                        if (partialText != null && !partialText.isEmpty()) {
+                            ev("onError但有文本，采用:" + partialText);
+                            settle(partialText);
+                        } else {
+                            failCall("xfyun-" + code + (msg == null || msg.isEmpty() ? "" : ":" + msg));
+                        }
                     }
-                    @Override public void onBeginOfSpeech() {}
-                    @Override public void onEndOfSpeech() {}
+                    @Override public void onBeginOfSpeech() { ev("检测到开始说话"); }
+                    @Override public void onEndOfSpeech() { ev("检测到停止说话"); }
                 });
                 asr.language("zh_cn");
                 asr.domain("iat");
@@ -278,17 +339,13 @@ public class NativeVoice extends Plugin {
                 ev("会话start ret=" + ret);
                 Log.i(TAG, "asr.start ret=" + ret);
                 if (ret != 0) {
-                    recognizing.set(false);
-                    PluginCall c = pendingCall; pendingCall = null;
-                    if (c != null && !c.isReleased()) c.reject("xfyun-start-" + ret);
+                    failCall("xfyun-start-" + ret);
                     return;
                 }
                 startRecordThread();
             } catch (Throwable t) {
                 Log.e(TAG, "doRecognize exception", t);
-                recognizing.set(false);
-                PluginCall c = pendingCall; pendingCall = null;
-                if (c != null && !c.isReleased()) c.reject("xfyun-start-failed: " + (t.getMessage() == null ? "" : t.getMessage()));
+                failCall("xfyun-start-failed: " + (t.getMessage() == null ? "" : t.getMessage()));
             }
         });
     }
@@ -333,9 +390,7 @@ public class NativeVoice extends Plugin {
                 ev("录音线程结束,共" + writeCount + "包,通知SDK结算");
             } catch (Throwable t) {
                 Log.e(TAG, "record thread err", t);
-                recognizing.set(false);
-                PluginCall c = pendingCall; pendingCall = null;
-                if (c != null && !c.isReleased()) c.reject("record-failed: " + (t.getMessage() == null ? "" : t.getMessage()));
+                failCall("record-failed: " + (t.getMessage() == null ? "" : t.getMessage()));
             } finally {
                 if (rec != null) {
                     try { rec.stop(); } catch (Exception ignored) {}
@@ -356,11 +411,15 @@ public class NativeVoice extends Plugin {
         }
     }
 
-    /** 前端松手：停录音 + 通知SDK数据传完，等云端下发最终结果走 onResult->finish */
+    /** 前端松手：停录音 + 通知SDK数据传完，等云端下发最终结果走 onResult->settle */
     @PluginMethod
     public void stop(PluginCall call) {
         if (tts != null) tts.stop();
         ev("收到stop,停录音并结算");
+        if (!settled && pendingCall != null) {
+            // v37：松手后 6 秒还没结果就用中间文本结算，不让老人干等
+            scheduleGuard(6000);
+        }
         if (!recording.get()) { // 录音线程已停（可能VAD已结束）
             JSObject ret = new JSObject(); ret.put("ok", true);
             if (call != null) call.resolve(ret);

@@ -788,86 +788,115 @@ function showQuickFallback(){
 }
 let recognizer=null;
 let _voiceRecording=false; // v35：点按切换状态——true=正在录音，false=空闲
+let _voiceRecStartAt=0; // v37：录音开始时间，用于超时强制解锁
 let _asrStarting=false; // 防同一点击事件重复触发
 function startElderVoice(){
   if(_asrStarting) return;
   _asrStarting=true;
-  setTimeout(()=>{ _asrStarting=false; },800);
+  setTimeout(()=>{ _asrStarting=false; },600);
   const panel=$('#asr-panel');
   panel.classList.remove('hidden');
   const mic=$('#mic-btn'); if(mic) mic.classList.add('recording');
   NuwaAPI.stopSpeak();
-  setListening(true); // 录音中 -> 聆听循环
-  // v35：面板文字只显示"正在听"，不再用 checkAsr 结果覆盖（让 asrEvent 实时进度可见）
+  setListening(true);
   const hint=panel.querySelector('span');
-  if(hint) hint.textContent='🎙 正在听您说话…说完松手';
-  const onDone=()=>{ _voiceRecording=false; const lbl=$('#mic-label'); if(lbl) lbl.textContent='按住说话'; panel.classList.add('hidden'); setListening(false); if(mic) mic.classList.remove('recording'); if(hint) hint.textContent='皓皓在认真听您说…'; };
+  if(hint) hint.textContent='🎙 正在准备识别…';
+
+  // v37：统一诊断窗——任何失败/空结果/超时都会调用，用户截图一次就能定死问题
+  window.__nswAsrDiag=(reason)=>{
+    const nv=window.Voice&&typeof Voice.getNativePlugin==='function'?Voice.getNativePlugin():null;
+    const build=(d)=>{
+      d=d||{};
+      return [
+        '情况：'+reason,
+        '原生桥：'+(window.Capacitor&&typeof window.Capacitor.nativePromise==='function'?'已连接':'未连接'),
+        'SDK就绪：'+(d.sdkInited?'是':(d.initFailed?'否(密钥错)':'未知')),
+        '麦克风：'+(d.micGranted?'已开':'未开'),
+        '录音包数：'+((d.writeCount)!=null?d.writeCount:'?')+'，字节：'+((d.audioBytes)!=null?d.audioBytes:'?'),
+        'write错误：'+((d.writeErr)!=null?d.writeErr:'?'),
+        '识别到的字：'+(d.partialText||'（无）'),
+        '最近步骤：'+((window.Voice&&window.__lastAsrStep)||d.lastEvent||'无'),
+        '状态：'+(d.recognizing?'仍在识别':'已结束')
+      ].join('\n');
+    };
+    const show=(d)=>{
+      const diag=build(d);
+      console.warn('[ASR诊断]\n'+diag);
+      if(typeof modal==='function'){
+        modal({icon:'🎤',title:'语音诊断（请截图发我）',text:diag,
+          buttons:[{label:'知道了',cls:'primary',action:null}]});
+      }else{ toast('语音诊断：'+reason); }
+    };
+    if(nv&&typeof nv.checkAsr==='function'){
+      try{ Promise.resolve(nv.checkAsr({})).then(show).catch(()=>show(null)); }
+      catch(e){ show(null); }
+    }else show(null);
+  };
+
+  const onDone=()=>{
+    if(typeof window.__nswResetMic==='function') window.__nswResetMic();
+    else { _voiceRecording=false; const l=$('#mic-label'); if(l) l.textContent='按住说话'; }
+    panel.classList.add('hidden'); setListening(false);
+    if(hint) hint.textContent='皓皓在认真听您说…';
+  };
   recognizer=NuwaAPI.createRecognizer(S.currentLang,
-    txt=>{ onDone(); if(txt&&txt.trim()){ sendChat(txt.trim(),{image:pendingPhoto}); clearPhoto(); } else if(pendingPhoto){ sendChat('请看看这张照片，告诉我是什么。',{image:pendingPhoto}); clearPhoto(); } else showQuickFallback(); },
+    txt=>{
+      onDone();
+      if(txt&&txt.trim()){ sendChat(txt.trim(),{image:pendingPhoto}); clearPhoto(); }
+      else if(pendingPhoto){ sendChat('请看看这张照片，告诉我是什么。',{image:pendingPhoto}); clearPhoto(); }
+      else if(window.__nswAsrDiag) window.__nswAsrDiag('识别结果为空（没听清）');
+    },
     err=>{
       onDone();
       const em=(typeof err==='string'?err:(err&&(err.error||err.message)))||'unknown';
       console.warn('[ASR]',em);
-      // v36：诊断窗带上原生录音计数（送了多少包/字节、SDK回调到哪步），一次截图定死问题
-      const nv=window.Voice&&typeof Voice.getNativePlugin==='function'?Voice.getNativePlugin():null;
-      const showDiag=(d)=>{
-        const diag=[
-          '错误码：'+em,
-          '原生桥：'+(window.Capacitor&&typeof window.Capacitor.nativePromise==='function'?'已连接':'未连接'),
-          '原生插件：'+(nv?'已就绪':'未就绪'),
-          '最近步骤：'+((window.Voice&&window.__lastAsrStep)||'无'),
-          'SDK就绪：'+((d&&d.sdkInited)?'是':'否'),
-          '录音包数：'+((d&&d.writeCount)!=null?d.writeCount:'?')+'，字节：'+((d&&d.audioBytes)!=null?d.audioBytes:'?'),
-          'write错误：'+((d&&d.writeErr)!=null?d.writeErr:'?'),
-          '权限：'+((d&&d.micGranted)?'已开':'未开')
-        ].join('\n');
-        const perm=/not-allowed|no-permission|permission/i.test(em);
-        if(typeof modal==='function'){
-          modal({
-            icon:'🎤',
-            title:perm?'需要麦克风权限':'语音暂时用不了',
-            text:'诊断信息（请把这段文字发给我）：\n'+diag+'\n\n'+(perm?'请到 手机设置→应用→暖孙娃→权限→麦克风→允许，然后完全退出App重新打开。':'可以点"打字"输入替代。'),
-            buttons:[{label:'知道了',cls:'primary',action:null}]
-          });
-        }else{
-          toast('语音诊断：'+em);
-        }
-      };
-      // 异步拉一次 checkAsr 补全计数（拿不到也照常显示基础诊断）
-      if(nv&&typeof nv.checkAsr==='function'){
-        try{ Promise.resolve(nv.checkAsr({})).then(showDiag).catch(()=>showDiag(null)); }
-        catch(e){ showDiag(null); }
-      }else showDiag(null);
+      if(window.__nswAsrDiag) window.__nswAsrDiag('错误码：'+em);
     }
   );
   if(recognizer){
     try{ recognizer.start(); }
-    catch(e){ onDone(); toast('语音启动失败，请直接打字～'); showQuickFallback(); }
-    // v25：系统识别界面由用户点"完成"结束；这里只做 20 秒兜底收起（不打断已发出的识别）
-    setTimeout(()=>{ onDone(); },20000);
+    catch(e){ onDone(); if(window.__nswAsrDiag) window.__nswAsrDiag('启动失败：'+(e&&e.message||e)); }
   }else{
-    // v26：没有任何识别通道（原生桥+浏览器 API 都不可用）→ 明确提示，不再假装降级
     onDone();
-    toast('这个手机暂时不支持语音，请点"打字"输入～');
-    showQuickFallback();
+    if(window.__nswAsrDiag) window.__nswAsrDiag('无可用识别通道');
   }
 }
 // v36：回归微信式"按住说话"——touchstart 按下即录音，松手(touchend)延迟结算。
 // 教训：v35 只绑 click → 长按在 Android WebView 不触发 click → 长按没反应（用户实测）。
 // v34 touchend 立即 stop → 点一下瞬间结算采不到音。正解：touchstart 启动 + touchend 延迟400ms结算。
 // 讯飞文档明确：必须调 stop 云端才下发最终结果；不结算=永远没结果。
+// v37：按住说话 + 超时强制解锁。铁律：任何情况下锁都必须能自己解开，绝不卡死成"没反应"。
 const _mic=$('#mic-btn');
 if(_mic){
   const blockCtx=e=>{ e.preventDefault(); };
   _mic.addEventListener('contextmenu',blockCtx);
   _mic.addEventListener('selectstart',blockCtx);
   let _stopTimer=null;
+  let _unlockTimer=null;
+  const resetMic=()=>{
+    _voiceRecording=false; _voiceRecStartAt=0;
+    if(_stopTimer){ clearTimeout(_stopTimer); _stopTimer=null; }
+    if(_unlockTimer){ clearTimeout(_unlockTimer); _unlockTimer=null; }
+    const lbl=$('#mic-label'); if(lbl) lbl.textContent='按住说话';
+    if(_mic) _mic.classList.remove('recording');
+  };
+  window.__nswResetMic=resetMic; // 供 onDone/onError 强制复位
   const onStart=e=>{
     if(e&&e.cancelable) e.preventDefault();
+    // 若上一次卡住（超过12秒），先强制复位，保证每次按下都能重新开始
+    if(_voiceRecording && Date.now()-_voiceRecStartAt>12000){ try{resetMic();}catch(err){} }
     if(_voiceRecording) return;
     if(_stopTimer){ clearTimeout(_stopTimer); _stopTimer=null; }
-    _voiceRecording=true;
+    _voiceRecording=true; _voiceRecStartAt=Date.now();
     const lbl=$('#mic-label'); if(lbl) lbl.textContent='松手结束';
+    // 14 秒看门狗：无论原生是否回调，到点强制解锁 + 显示诊断
+    _unlockTimer=setTimeout(()=>{
+      _unlockTimer=null;
+      if(!_voiceRecording) return;
+      resetMic();
+      const panel=$('#asr-panel'); if(panel) panel.classList.add('hidden');
+      if(window.__nswAsrDiag) window.__nswAsrDiag('超过14秒无结果（已自动复位，可重试）');
+    },14000);
     startElderVoice();
   };
   const onEnd=e=>{
@@ -875,7 +904,7 @@ if(_mic){
     if(_stopTimer) return;
     const panel=$('#asr-panel'); const hint=panel&&panel.querySelector('span');
     if(hint) hint.textContent='✅ 松手了，正在识别…';
-    // 延迟400ms结算：确保最后一包音频写入SDK，又不掐死刚启动的录音
+    // 松手即结算：延迟400ms确保最后一包写入
     _stopTimer=setTimeout(()=>{
       _stopTimer=null;
       if(recognizer&&typeof recognizer.stop==='function'){ try{recognizer.stop();}catch(err){} }
@@ -887,7 +916,6 @@ if(_mic){
   _mic.addEventListener('pointerdown',onStart);
   _mic.addEventListener('pointerup',onEnd);
   _mic.addEventListener('pointercancel',onEnd);
-  // click 兜底：真机 touch 已处理，这里只处理触摸事件没触发的情况（桌面）
   _mic.addEventListener('click',()=>{
     if(_voiceRecording){ onEnd(); }
     else if(!('ontouchstart' in window)){ onStart(); }
