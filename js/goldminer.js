@@ -65,12 +65,18 @@
   function startLevel(level) {
     state.level = level;
     state.score = 0;
-    state.target = 320 + (level - 1) * 120;
     state.timeLeft = level <= 2 ? 95 : 85;
     state.phase = 'swing'; state.angle = 0; state.swingDir = 1;
     state.ropeLen = 0; state.grabbed = null; state.bombs = 2;
     state.over = false;
     state.objects = genObjects(level);
+    /* v51 死局修复：先生成物体，再按「场上实际总价值」封顶目标。
+       之前目标写死 320+(level-1)*120，后期关卡常高于全场物体总价值，
+       运气差时把全场抓光都不够分、必然失败。现在抓到场上约 72% 价值即可过关。 */
+    var totalValue = 0;
+    for (var i = 0; i < state.objects.length; i++) totalValue += state.objects[i].kind.value;
+    var nominal = 320 + (level - 1) * 120;
+    state.target = Math.max(120, Math.min(nominal, Math.floor(totalValue * 0.72)));
     emitHUD();
     if (G.onCheer) G.onCheer('点大按钮放钩子，抓金子得高分，慢慢来～');
     startLoop();
@@ -326,6 +332,12 @@
     if (state.over) return;
     if (state.bombs <= 0) { if (G.onToast) G.onToast('炸药用完啦'); return; }
     if (!state.grabbed) { if (G.onToast) G.onToast('抓到石头后再用炸药哦'); return; }
+    /* v51 修复：炸药只炸石头。之前抓到金子/钻石误触也会炸掉，白亏分数。
+       抓到值钱东西时直接拒绝并提示，避免老人误触损失。 */
+    if (state.grabbed.kind.shape !== 'rock') {
+      if (G.onToast) G.onToast('这是值钱的，直接收下就好，炸药留着炸石头～');
+      return;
+    }
     state.grabbed.dead = true;
     state.grabbed = null;
     state.bombs--;

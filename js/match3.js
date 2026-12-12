@@ -98,6 +98,23 @@
         total = lv.ice + lv.venom + lv.vine + lv.bean;
         if (total > 30) lv.vine = Math.max(0, lv.vine - (total - 30));
       }
+
+      /* v51 死局修复：目标必须能在「步数」「场上资源」内达成。
+         之前目标按难度系数放大，后期出现「要敲8块冰但只有7块」「要1万分但13步顶多几千」
+         这类无论如何都过不了的关。这里按实际资源与步数封顶，保证每关可通关。 */
+      if (lv.goal.type === 'ice') {
+        lv.ice = Math.max(3, lv.ice);
+        lv.goal.count = Math.max(1, Math.min(lv.goal.count, lv.ice));
+      } else if (lv.goal.type === 'venom') {
+        lv.venom = Math.max(3, lv.venom);
+        lv.goal.count = Math.max(1, Math.min(lv.goal.count, lv.venom));
+      } else if (lv.goal.type === 'bean') {
+        lv.goal.count = Math.max(1, Math.min(lv.goal.count, lv.bean));
+      } else if (lv.goal.type === 'collect') {
+        lv.goal.count = Math.max(6, Math.min(lv.goal.count, lv.moves));
+      } else if (lv.goal.type === 'score') {
+        lv.goal.count = Math.min(lv.goal.count, Math.round(lv.moves * 260));
+      }
       L.push(lv);
     }
     return L;
@@ -426,6 +443,12 @@
     state.moves--; state.stepNo++;
     // 毒液蔓延（每 3 步）
     if (state.level.venom > 0 && state.stepNo % 3 === 0) spreadVenom();
+    // v51 死局修复：消除后若已无可交换的一步，自动重排，避免老人卡住不知怎么办
+    if (!hasPossibleMove(state.grid)) {
+      reshuffle(state.grid, state.level, true);
+      state.sel = null; state.hintCells = [];
+      if (M3.onToast) M3.onToast('没有能消的啦，已自动帮你重新排好～');
+    }
     state.busy = false;
     updateHUD();
     checkEnd();
