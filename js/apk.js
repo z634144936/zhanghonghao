@@ -21,26 +21,36 @@ function pushScreen(id){
   if(last!==id) BACK_STACK.push(id);
   if(BACK_STACK.length>40) BACK_STACK.shift();
 }
+let _backBusy=0; // v44：原生onBackPressed与Capacitor事件可能都触发，防重复返回
 async function handleBack(){
+  const now=Date.now();
+  if(now-_backBusy<350) return; // 350ms 内只处理一次
   // 有弹窗先关弹窗
   const layer=$('#modal-layer');
-  if(layer&&!layer.classList.contains('hidden')){ layer.classList.add('hidden'); return; }
+  if(layer&&!layer.classList.contains('hidden')){ _backBusy=now; layer.classList.add('hidden'); return; }
   // 键盘/打字框
   const typeRow=$('#type-row');
-  if(typeRow&&!typeRow.classList.contains('hidden')){ typeRow.classList.add('hidden'); return; }
+  if(typeRow&&!typeRow.classList.contains('hidden')){ _backBusy=now; typeRow.classList.add('hidden'); return; }
   if(BACK_STACK.length>1){
+    _backBusy=now;
     BACK_STACK.pop();
     const prev=BACK_STACK[BACK_STACK.length-1];
     if(global.__NSW__&&global.__NSW__.showScreen) global.__NSW__.showScreen(prev);
     return;
   }
   // 首页再按：Capacitor 退后台，H5 无动作
-  if(global.App&&global.App.exitApp){ try{ await global.App.exitApp(); }catch(e){} }
+  _backBusy=now;
+  const app=(global.Capacitor&&global.Capacitor.Plugins&&global.Capacitor.Plugins.App)||global.App;
+  if(app&&app.exitApp){ try{ await app.exitApp(); }catch(e){} }
 }
 async function initBack(){
-  if(!inCapacitor()||!global.App||!global.App.addListener) return;
-  await global.App.addListener('backButton',handleBack);
+  // v44：Capacitor 5 的 App 插件在 Capacitor.Plugins.App，不是 window.App
+  const app=(global.Capacitor&&global.Capacitor.Plugins&&global.Capacitor.Plugins.App)||global.App;
+  if(!app||!app.addListener) return;
+  try{ await app.addListener('backButton',handleBack); }catch(e){}
 }
+// v44：给原生 onBackPressed 调的入口（不依赖 Capacitor 插件注册是否成功）
+global.__nswBack=function(){ try{ return handleBack(); }catch(e){} };
 
 /* ---------- 本地通知（提醒到点弹系统通知） ---------- */
 async function requestNotifyPermission(){

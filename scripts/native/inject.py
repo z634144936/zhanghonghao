@@ -63,6 +63,8 @@ def main():
         'import androidx.core.app.ActivityCompat;\n' +
         'import androidx.core.content.ContextCompat;\n' +
         'import com.getcapacitor.BridgeActivity;\n' +
+        'import com.getcapacitor.Bridge;\n' +
+        'import android.webkit.WebView;\n' +
         'import com.nuansunwa.plugin.NativeVoice;\n\n' +
         'public class MainActivity extends BridgeActivity {\n' +
         '    private static final int MIC_PERM_REQ = 2007;\n' +
@@ -88,6 +90,22 @@ def main():
         '                        new String[]{Manifest.permission.RECORD_AUDIO}, MIC_PERM_REQ);\n' +
         '            }\n' +
         '        } catch (Exception ignored) {}\n' +
+        '    }\n' +
+        '    /* v44：系统返回键/手势导航返回都走这里，交给 JS 返回栈逐级退页。\n' +
+        '       不调用 super.onBackPressed()，避免出现"直接退出/没反应"。*/\n' +
+        '    @Override\n' +
+        '    public void onBackPressed() {\n' +
+        '        try {\n' +
+        '            Bridge bridge = getBridge();\n' +
+        '            if (bridge != null) {\n' +
+        '                WebView wv = bridge.getWebView();\n' +
+        '                if (wv != null) {\n' +
+        '                    wv.evaluateJavascript("window.__nswBack&&window.__nswBack()", null);\n' +
+        '                    return;\n' +
+        '                }\n' +
+        '            }\n' +
+        '        } catch (Throwable ignored) {}\n' +
+        '        super.onBackPressed();\n' +
         '    }\n' +
         '}\n'
     )
