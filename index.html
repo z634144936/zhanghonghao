@@ -6,7 +6,7 @@
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
 <title>暖孙娃 · 陪爷爷奶奶的云孙娃</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👋</text></svg>">
-<link rel="stylesheet" href="css/style.css?v=61">
+<link rel="stylesheet" href="css/style.css?v=62">
 
 <style id="ns-gate-inline">
 html body #login-gate,
@@ -57,6 +57,16 @@ body.native-full #fam-msg .fam-chat-body{flex:1 1 auto!important;min-height:0!im
 body.native-full #el-chat .chat-controls,
 body.native-full #el-family .family-compose{flex:0 0 auto!important}
 body.native-full .topbar{flex:0 0 auto!important;position:sticky!important;top:0!important}
+/* v42 首页修复：① 顶部问候卡不被 flex 压扁、避开状态栏；② 皓皓人物卡片给明确宽度
+   （旧 WebView 不支持 aspect-ratio，宽度会塌成0只剩边框竖线）。 */
+body.native-full #el-home .home-top{padding-top:calc(6px + env(safe-area-inset-top))!important}
+body.native-full #el-home .home-top > *{flex-shrink:0!important}
+body.native-full #el-home .greet-card{min-height:76px!important;flex-shrink:0!important;overflow:visible!important}
+body.native-full #el-home .baby-stage{width:100%!important;flex:0 0 auto!important;min-height:min(56vh,500px)!important}
+body.native-full #el-home .baby-video-wrap{
+  width:min(78vw,375px)!important;height:min(56vh,500px)!important;
+  aspect-ratio:auto!important;max-width:calc(100% - 16px)!important;flex:0 0 auto!important
+}
 </style>
 
 </head>
@@ -673,7 +683,7 @@ body.native-full .topbar{flex:0 0 auto!important;position:sticky!important;top:0
         <button class="btn btn-ghost btn-huge" id="lg-code" onclick="window.__GATE__&&window.__GATE__.dispatch('lg-code')">孩子已登录？用家庭码连接</button>
       </div>
       <div class="lg-hint" id="lg-hint"></div>
-      <div class="lg-build" id="lg-build">版本 v41 · 2026-12-12</div>
+      <div class="lg-build" id="lg-build">版本 v42 · 2026-12-12</div>
     </div>
   </div>
 
@@ -682,7 +692,7 @@ body.native-full .topbar{flex:0 0 auto!important;position:sticky!important;top:0
     <div class="modal-card" id="modal-card"></div>
   </div>
   <div class="toast" id="toast"></div>
-  <div class="ver-watermark">v41 · 12-12</div>
+  <div class="ver-watermark">v42 · 12-12</div>
 </div>
 
 <!-- v11 门禁：HTML 内联，零外部依赖 -->
@@ -698,7 +708,7 @@ body.native-full .topbar{flex:0 0 auto!important;position:sticky!important;top:0
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v41 · 2026-12-12';
+var BUILD='v42 · 2026-12-12';
 var SESSION_KEY='workbuddy-cloud.session.'+((global.CloudNSW&&global.CloudNSW.PUB&&global.CloudNSW.PUB.publishableKey)||'wbpk_lZjvbISp0dat9BRz364tgY_Yljl7Nd5aSCpTWCGpnQYu5cSktNaYu3f');
 var VERIFIED_KEY='ns_gate_verified_v11';
 
