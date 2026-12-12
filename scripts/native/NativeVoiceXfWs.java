@@ -316,9 +316,12 @@ public class NativeVoice extends Plugin {
         biz.put("language", "zh_cn");
         biz.put("domain", "iat");
         biz.put("accent", "mandarin");
-        biz.put("audiosrc", "mic");
+        // v41 根因修复：讯飞后端点静默参数名是 eos（默认2000ms），
+        // 之前误写 vad_eos 属无效参数被忽略，老人说话停顿2秒就被判定结束 -> "按住几秒自动失效"。
+        // 官方 FAQ：超过 eos 静默时间引擎认为音频结束并自动断开。设 10000ms 容忍长停顿。
+        biz.put("eos", 10000);
+        // ptt=1 是标点添加（非按键说话），保留；不开启 dwa 动态修正，保持增量结果拼接逻辑不变。
         biz.put("ptt", 1);
-        biz.put("vad_eos", 2000);
         JSONObject root = dataFrame(0, base64Audio);
         root.put("common", common);
         root.put("business", biz);
@@ -522,7 +525,8 @@ public class NativeVoice extends Plugin {
         partialText = ""; settled = false;
         finalSent.set(false);
         recognizeStartTime = System.currentTimeMillis();
-        scheduleGuard(12000);
+        // v41：eos 容忍10秒停顿，总兜底相应放宽到20秒，避免说话慢被误判空结果
+        scheduleGuard(20000);
         ev("正在连接讯飞…");
         new Thread(() -> {
             try {
@@ -567,7 +571,8 @@ public class NativeVoice extends Plugin {
                     if (first) { sendFirstFrame(b64); first = false; ev("首包已送出(" + n + "字节)"); }
                     else sendJson(dataFrame(1, b64).toString());
                     writeCount++; audioBytes += n;
-                    if (writeCount % 25 == 0) ev("已送" + writeCount + "包/" + (audioBytes / 1024) + "KB");
+                    // v41：每10帧(≈0.4s)上报一次，面板能实时看到收音进度，用户不会以为"没反应"
+                    if (writeCount % 10 == 0) ev("正在听·已送" + writeCount + "包/" + (audioBytes / 1024) + "KB");
                 }
                 ev("录音结束，共" + writeCount + "包");
                 sendFinalFrame();

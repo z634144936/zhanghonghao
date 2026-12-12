@@ -902,20 +902,21 @@ if(_mic){
   window.__nswResetMic=resetMic; // 供 onDone/onError 强制复位
   const onStart=e=>{
     if(e&&e.cancelable) e.preventDefault();
-    // 若上一次卡住（超过12秒），先强制复位，保证每次按下都能重新开始
-    if(_voiceRecording && Date.now()-_voiceRecStartAt>12000){ try{resetMic();}catch(err){} }
+    // v41：放宽到22秒，与看门狗一致（eos 容忍10秒长停顿）
+    if(_voiceRecording && Date.now()-_voiceRecStartAt>22000){ try{resetMic();}catch(err){} }
     if(_voiceRecording) return;
     if(_stopTimer){ clearTimeout(_stopTimer); _stopTimer=null; }
     _voiceRecording=true; _voiceRecStartAt=Date.now();
     const lbl=$('#mic-label'); if(lbl) lbl.textContent='松手结束';
-    // 14 秒看门狗：无论原生是否回调，到点强制解锁 + 显示诊断
+    // v41：看门狗放宽到 22 秒——eos 容忍10秒停顿+老人说话慢，14秒太紧会误判"自动失效"。
+    // 无论原生是否回调，到点强制解锁 + 显示诊断，铁律：锁必须能自己解开。
     _unlockTimer=setTimeout(()=>{
       _unlockTimer=null;
       if(!_voiceRecording) return;
       resetMic();
       const panel=$('#asr-panel'); if(panel) panel.classList.add('hidden');
-      if(window.__nswAsrDiag) window.__nswAsrDiag('超过14秒无结果（已自动复位，可重试）');
-    },14000);
+      if(window.__nswAsrDiag) window.__nswAsrDiag('超过22秒无结果（已自动复位，可重试）');
+    },22000);
     startElderVoice();
   };
   const onEnd=e=>{
