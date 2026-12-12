@@ -4,6 +4,8 @@ import android.Manifest;
 import android.content.pm.PackageManager;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
 import android.media.MediaRecorder;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
@@ -23,6 +25,8 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -56,12 +60,18 @@ public class NativeVoice extends Plugin {
     private static final String TAG = "NSW-ASR-WS";
     private static final String HOST = "ws-api.xfyun.cn";
     private static final String PATH = "/v2/iat";
+    // v47：真人音色 TTS —— 讯飞在线语音合成 WebAPI（精品音色）
+    private static final String TTS_HOST = "tts-api.xfyun.cn";
+    private static final String TTS_PATH = "/v2/tts";
+    private static final String TTS_VOICE = "aisjinger"; // 精品女声·静儿，自然温暖
     private static final String APPID = "__XF_APPID__";
     private static final String APIKEY = "__XF_APIKEY__";
     private static final String APISECRET = "__XF_APISECRET__";
     private static final String APIKEY_ALT = "__XF_APIKEY_ALT__";
 
     private TextToSpeech tts;
+    private MediaPlayer ttsPlayer;
+    private volatile boolean ttsPlaying = false;
     private PluginCall pendingCall;
     private final AtomicBoolean recognizing = new AtomicBoolean(false);
     private Thread recordThread;
@@ -260,6 +270,12 @@ public class NativeVoice extends Plugin {
 
     private void sendFrame(int opcode, byte[] payload) throws IOException {
         if (socketOut == null) throw new IOException("socket-closed");
+        sendFrameTo(socketOut, opcode, payload);
+    }
+
+    /* v47：TTS 用独立 socket，帧发送抽成可传入 OutputStream 的通用方法 */
+    private void sendFrameTo(OutputStream out, int opcode, byte[] payload) throws IOException {
+        if (out == null) throw new IOException("socket-closed");
         synchronized (sendLock) {
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
             bo.write(0x80 | opcode);
@@ -277,8 +293,8 @@ public class NativeVoice extends Plugin {
             byte[] mask = rand4();
             bo.write(mask, 0, 4);
             for (int i = 0; i < len; i++) bo.write(payload[i] ^ mask[i % 4]);
-            socketOut.write(bo.toByteArray());
-            socketOut.flush();
+            out.write(bo.toByteArray());
+            out.flush();
         }
     }
 
@@ -440,19 +456,187 @@ public class NativeVoice extends Plugin {
         socket = null; socketIn = null; socketOut = null;
     }
 
-    /* ---------------- TTS ---------------- */
+    /* ---------------- TTS（v47：讯飞在线真人音色，失败降级系统合成音） ---------------- */
     @PluginMethod
     public void speak(PluginCall call) {
         String text = call.getString("text", "");
         float rate = call.getFloat("rate", 1.0f);
         float vol = call.getFloat("volume", 1.0f);
-        if (tts == null) {
-            final String ft = text; final float fr = rate; final float fv = vol;
-            tts = new TextToSpeech(getContext(), status -> {
-                if (status == TextToSpeech.SUCCESS) doSpeak(ft, fr, fv, call);
-                else call.reject("tts-init-failed");
-            });
-        } else doSpeak(text, rate, vol, call);
+        if (text == null || text.trim().isEmpty()) {
+            JSObject ret = new JSObject(); ret.put("ok", true); call.resolve(ret); return;
+        }
+        // 每次先停掉上一段朗读，避免叠音
+        stopTtsPlayback();
+        final String ft = text; final float fr = rate; final float fv = vol;
+        new Thread(() -> {
+            try {
+                byte[] mp3 = synthesizeTts(ft, fr);
+                if (mp3 == null || mp3.length < 128) throw new IOException("tts-empty-audio");
+                ev("真人音色合成成功 " + (mp3.length / 1024) + "KB");
+                playTts(mp3, fv, call);
+            } catch (Throwable t) {
+                Log.w(TAG, "xfyun TTS failed, fallback system: " + safeMsg(t));
+                ev("真人音色失败，降级系统音:" + safeMsg(t));
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> speakSystem(ft, fr, fv, call));
+            }
+        }, "nsws-tts").start();
+    }
+
+    /* 讯飞在线语音合成 WebAPI：握手 -> 发合成请求 -> 收 MP3 分片 -> 拼成完整字节。
+       与 ASR 完全独立的 socket，不碰 recognizing/settled 等识别状态。 */
+    private byte[] synthesizeTts(String text, float rate) throws Exception {
+        String date = rfc1123Now();
+        String signData = "host: " + TTS_HOST + "\ndate: " + date + "\nGET " + TTS_PATH + " HTTP/1.1";
+        String sig = hmacSha256(signData, APISECRET);
+        String authOrigin = "api_key=\"" + APIKEY + "\", algorithm=\"hmac-sha256\", headers=\"host date request-line\", signature=\"" + sig + "\"";
+        String auth = android.util.Base64.encodeToString(authOrigin.getBytes("UTF-8"), android.util.Base64.NO_WRAP);
+        String target = TTS_PATH + "?authorization=" + enc(auth) + "&date=" + enc(date) + "&host=" + enc(TTS_HOST);
+
+        SSLSocket s = null; InputStream in = null; OutputStream out = null;
+        try {
+            SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
+            s = (SSLSocket) factory.createSocket();
+            s.connect(new InetSocketAddress(TTS_HOST, 443), 6000);
+            s.setSoTimeout(15000);
+            s.startHandshake();
+            out = s.getOutputStream();
+            String req = "GET " + target + " HTTP/1.1\r\n"
+                    + "Host: " + TTS_HOST + "\r\n"
+                    + "Upgrade: websocket\r\n"
+                    + "Connection: Upgrade\r\n"
+                    + "Sec-WebSocket-Key: " + android.util.Base64.encodeToString(rand4(), android.util.Base64.NO_WRAP) + "\r\n"
+                    + "Sec-WebSocket-Version: 13\r\n\r\n";
+            out.write(req.getBytes("UTF-8"));
+            out.flush();
+            in = s.getInputStream();
+            String headers = readHttpHeaders(in);
+            String firstLine = headers.split("\r\n")[0];
+            if (!firstLine.contains(" 101")) throw new IOException("tts-handshake-" + firstLine);
+
+            JSONObject common = new JSONObject(); common.put("app_id", APPID);
+            JSONObject biz = new JSONObject();
+            biz.put("aue", "lame");                 // MP3 格式
+            biz.put("sfl", 1);                       // 第一个分片带头部
+            biz.put("auf", "audio/L16;rate=16000");
+            biz.put("vcn", TTS_VOICE);               // 精品女声
+            // rate 前端传 0.72(慢)/0.85(正常)/1.0(快)；讯飞 speed 0-100，默认50
+            int speed = Math.round((rate - 0.72f) / 0.28f * 34f) + 33; // 33..67
+            if (speed < 0) speed = 0; if (speed > 100) speed = 100;
+            biz.put("speed", speed);
+            biz.put("volume", 50);
+            biz.put("pitch", 50);
+            biz.put("bgs", 0);
+            biz.put("reg", "0");
+            JSONObject data = new JSONObject();
+            data.put("text", android.util.Base64.encodeToString(text.getBytes("UTF-8"), android.util.Base64.NO_WRAP));
+            data.put("status", 2);                   // 一次性合成
+            JSONObject root = new JSONObject();
+            root.put("common", common); root.put("business", biz); root.put("data", data);
+            sendFrameTo(out, 1, root.toString().getBytes("UTF-8"));
+
+            ByteArrayOutputStream mp3 = new ByteArrayOutputStream();
+            long t0 = System.currentTimeMillis();
+            while (System.currentTimeMillis() - t0 < 30000 && mp3.size() < 4 * 1024 * 1024) {
+                int h = in.read(); int h2 = in.read();
+                if (h < 0 || h2 < 0) throw new EOFException("tts-ws-closed");
+                int opcode = h & 0x0f;
+                int len = h2 & 0x7f;
+                if (len == 126) { byte[] e = readExact(in, 2); len = ((e[0] & 0xff) << 8) | (e[1] & 0xff); }
+                else if (len == 127) { byte[] e = readExact(in, 8); long v = 0; for (int i = 0; i < 8; i++) v = (v << 8) | (e[i] & 0xff); len = (int) v; }
+                byte[] payload = readExact(in, len);
+                if (opcode == 9) { try { sendFrameTo(out, 10, payload); } catch (Throwable ignored) {} continue; }
+                if (opcode == 8) break;
+                if (opcode == 1) {
+                    JSONObject r = new JSONObject(new String(payload, "UTF-8"));
+                    int code = r.optInt("code", -1);
+                    if (code != 0) throw new IOException("xfyun-tts-" + code + ":" + r.optString("message", ""));
+                    JSONObject d = r.optJSONObject("data");
+                    if (d == null) continue;
+                    String audio = d.optString("audio", "");
+                    if (!audio.isEmpty()) mp3.write(android.util.Base64.decode(audio, android.util.Base64.NO_WRAP));
+                    if (d.optInt("status", -1) == 2) break;
+                }
+            }
+            return mp3.toByteArray();
+        } finally {
+            try { if (out != null) out.close(); } catch (Throwable ignored) {}
+            try { if (in != null) in.close(); } catch (Throwable ignored) {}
+            try { if (s != null) s.close(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private void stopTtsPlayback() {
+        MediaPlayer mp = ttsPlayer;
+        ttsPlayer = null;
+        ttsPlaying = false;
+        if (mp != null) {
+            try { if (mp.isPlaying()) mp.stop(); mp.release(); } catch (Throwable ignored) {}
+        }
+        if (tts != null) { try { tts.stop(); } catch (Throwable ignored) {} }
+    }
+
+    /* 把合成好的 MP3 写入缓存并播放；播放完成/失败都回调 call，
+       这样 JS 层 speak() 的 Promise 会等到真正读完才 resolve，口型同步才准。 */
+    private void playTts(byte[] mp3, float vol, PluginCall call) {
+        Runnable doPlay = () -> {
+            try {
+                File f = new File(getContext().getCacheDir(), "nsw_tts_" + System.currentTimeMillis() + ".mp3");
+                FileOutputStream fos = new FileOutputStream(f);
+                fos.write(mp3);
+                fos.close();
+                stopTtsPlayback();
+                MediaPlayer mp = new MediaPlayer();
+                ttsPlayer = mp;
+                mp.setDataSource(f.getAbsolutePath());
+                mp.setAudioStreamType(AudioManager.STREAM_MUSIC);
+                float vv = vol; if (vv < 0f) vv = 0f; if (vv > 1f) vv = 1f;
+                final float v = vv;
+                mp.setVolume(v, v);
+                mp.setOnCompletionListener(m -> {
+                    ttsPlaying = false;
+                    try { m.release(); } catch (Throwable ignored) {}
+                    if (ttsPlayer == m) ttsPlayer = null;
+                    try { f.delete(); } catch (Throwable ignored) {}
+                    JSObject ret = new JSObject(); ret.put("ok", true); ret.put("engine", "xfyun-online");
+                    if (call != null && !call.isReleased()) call.resolve(ret);
+                });
+                mp.setOnErrorListener((m, what, extra) -> {
+                    ttsPlaying = false;
+                    try { m.release(); } catch (Throwable ignored) {}
+                    if (ttsPlayer == m) ttsPlayer = null;
+                    try { f.delete(); } catch (Throwable ignored) {}
+                    ev("真人音色播放失败 what=" + what + "，降级系统音");
+                    speakSystem(call.getString("text", ""), 1.0f, v, call);
+                    return true;
+                });
+                mp.prepare();
+                ttsPlaying = true;
+                mp.start();
+            } catch (Throwable t) {
+                ttsPlaying = false;
+                ev("真人音色播放异常:" + safeMsg(t));
+                speakSystem(call.getString("text", ""), 1.0f, vol, call);
+            }
+        };
+        android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        if (h.getLooper() == android.os.Looper.myLooper()) doPlay.run();
+        else h.post(doPlay);
+    }
+
+    /* 降级：系统自带合成音（老路径），保留保证任何情况下都能出声 */
+    private void speakSystem(String text, float rate, float vol, PluginCall call) {
+        try {
+            if (tts == null) {
+                final String ft = text; final float fr = rate; final float fv = vol;
+                tts = new TextToSpeech(getContext(), status -> {
+                    if (status == TextToSpeech.SUCCESS) doSpeak(ft, fr, fv, call);
+                    else { JSObject ret = new JSObject(); ret.put("ok", false); ret.put("engine", "none"); if (call != null && !call.isReleased()) call.resolve(ret); }
+                });
+            } else doSpeak(text, rate, vol, call);
+        } catch (Throwable t) {
+            JSObject ret = new JSObject(); ret.put("ok", false); ret.put("engine", "none");
+            if (call != null && !call.isReleased()) call.resolve(ret);
+        }
     }
 
     private void doSpeak(String text, float rate, float vol, PluginCall call) {
@@ -464,8 +648,16 @@ public class NativeVoice extends Plugin {
             Bundle p = new Bundle();
             p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, vol);
             tts.speak(text, TextToSpeech.QUEUE_FLUSH, p, "nsw" + System.currentTimeMillis());
-            JSObject ret = new JSObject(); ret.put("ok", true); call.resolve(ret);
-        } catch (Exception e) { call.reject("tts-failed: " + e.getMessage()); }
+            // 系统音无法精确知道结束时刻，用估算时长后 resolve，保证口型动画能收尾
+            long approx = Math.max(1200L, (long) (text.length() * 260L / Math.max(0.5f, rate)));
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                JSObject ret = new JSObject(); ret.put("ok", true); ret.put("engine", "system-fallback");
+                if (call != null && !call.isReleased()) call.resolve(ret);
+            }, approx);
+        } catch (Exception e) {
+            JSObject ret = new JSObject(); ret.put("ok", false); ret.put("engine", "none");
+            if (call != null && !call.isReleased()) call.resolve(ret);
+        }
     }
 
     @PluginMethod
@@ -481,6 +673,8 @@ public class NativeVoice extends Plugin {
         ret.put("eventAgeMs", lastEventAt > 0 ? (System.currentTimeMillis() - lastEventAt) : -1);
         ret.put("partialText", partialText == null ? "" : partialText);
         ret.put("recognizing", recognizing.get());
+        ret.put("ttsEngine", "xfyun-online:" + TTS_VOICE);
+        ret.put("ttsPlaying", ttsPlaying);
         boolean mic = false;
         try {
             mic = androidx.core.content.ContextCompat.checkSelfPermission(
@@ -607,7 +801,7 @@ public class NativeVoice extends Plugin {
 
     @PluginMethod
     public void stop(PluginCall call) {
-        if (tts != null) tts.stop();
+        stopTtsPlayback();
         ev("收到stop，结束收音");
         stopRecordThread();
         sendFinalFrame();
@@ -622,7 +816,8 @@ public class NativeVoice extends Plugin {
         cancelGuard();
         stopRecordThread();
         closeSocket();
-        if (tts != null) { tts.stop(); tts.shutdown(); tts = null; }
+        stopTtsPlayback();
+        if (tts != null) { try { tts.shutdown(); } catch (Throwable ignored) {} tts = null; }
         super.handleOnDestroy();
     }
 }
