@@ -73,14 +73,58 @@ function nativeReady(){ return !!getNativePlugin(); }
 function currentProvider(){ return nativeReady()?'native':provider; }
 function setProvider(p){ if(['web','native'].indexOf(p)>=0) provider=p; }
 
+/* ============================================================
+   v50：四川话用词转换（川普版，不依赖方言音库授权）
+   ------------------------------------------------------------
+   仅在用户选择"四川话"(zh-sc)时，把【朗读出去的文本】转成四川口语
+   用词，再交给讯飞普通话音色朗读；界面气泡仍显示原文，老人看得懂。
+   规则：长词优先、只替换口语高频词、避开固定搭配/人名，保证通顺。
+   ============================================================ */
+/* 严格按"长词/特殊搭配在前"排序，避免短词抢先替换破坏语义（如 很好吃→好得很吃）。 */
+const SC_WORDS=[
+  // —— 先保护带"很好/非常"的特殊搭配（最长优先）——
+  ['非常好吃','巴适惨了'],['很好吃','好吃惨了'],['非常好玩','好耍惨了'],['很好玩','好耍惨了'],
+  ['非常好','巴适得很'],['太好了','巴适惨了'],['好极了','巴适惨了'],['特别好','巴适得很'],
+  ['不知怎么','不晓得咋个'],['为什么呢','为啥子喃'],['怎么回事','咋个回事'],
+  // —— 疑问/指代 ——
+  ['吃过饭了吗','吃过饭没得'],['吃饭了吗','吃饭没得'],['干什么','做啥子'],
+  ['怎么样','咋个样'],['为什么','为啥子'],['在哪里','在哪儿'],['多少钱','好多钱'],
+  ['现在','这会儿'],['怎么','咋个'],['什么','啥子'],['干嘛','做啥'],
+  ['这里','这儿'],['那里','那儿'],['多少','好多'],
+  // —— 否定/判断 ——
+  ['不知道','不晓得'],['不可以','要不得'],['没问题','莫得问题'],['没关系','莫得事'],
+  ['没有','没得'],['知道','晓得'],['不行','要不得'],['没事','莫得事'],
+  // —— 状态/评价 ——
+  ['注意身体','保重身体哦'],['漂亮','巴适'],['好看','安逸'],['可爱','乖'],
+  ['很好','好得很'],['谢谢','多谢'],['开心','高兴'],
+  // —— 日常动作/称呼 ——
+  ['出去玩','出去耍'],['摆龙门阵','摆龙门阵'],['玩耍','耍'],['聊天','摆龙门阵'],
+  ['散步','遛弯'],['孙子','孙娃儿'],['孩子','娃儿'],['小孩','娃儿'],
+  ['快点','搞快点'],['慢点','慢些'],['记得','记到']
+];
+function toSichuanDialect(text){
+  let s=String(text==null?'':text);
+  // 保护：纯数字/不含中文的直接返回，避免误伤
+  if(!/[\u4e00-\u9fa5]/.test(s)) return s;
+  for(let i=0;i<SC_WORDS.length;i++){
+    const p=SC_WORDS[i];
+    if(p[0]===p[1]) continue;           // 相同词跳过（占位/保护项）
+    if(s.indexOf(p[0])>=0) s=s.split(p[0]).join(p[1]);
+  }
+  return s;
+}
+/* 供 App 层复用（口型按原文即可，这里导出便于诊断） */
+function dialectText(text,lang){ return lang==='zh-sc'?toSichuanDialect(text):String(text==null?'':text); }
+
 /* TTS 朗读：返回 Promise<boolean> */
 async function speak(text,opts){
   opts=opts||{};
+  const spoken=dialectText(text,opts.lang||'zh-cn'); // v50：川普用词（仅朗读，不改界面）
   const nv=getNativePlugin();
   if(nv){
     try{
       await nv.speak({
-        text:String(text), lang:langMap[opts.lang||'zh-cn']||'zh-CN',
+        text:spoken, lang:langMap[opts.lang||'zh-cn']||'zh-CN',
         rate:opts.speed===1?0.72:(opts.speed===2?1.0:0.85),
         volume:(opts.volume??70)/100
       });
@@ -89,7 +133,7 @@ async function speak(text,opts){
   }
   if(!('speechSynthesis' in window)) return false;
   window.speechSynthesis.cancel();
-  const u=new SpeechSynthesisUtterance(String(text));
+  const u=new SpeechSynthesisUtterance(spoken);
   u.lang=langMap[opts.lang||'zh-cn']||'zh-CN';
   u.rate=opts.speed===1?0.72:(opts.speed===2?1.0:0.85);
   u.pitch=1.05; u.volume=(opts.volume??70)/100;
@@ -177,5 +221,5 @@ function createRecognizer(lang,onResult,onError){
 }
 
 /* app.js 里 onresult 用的是 e.results[0][0].transcript；原生分支上面已包装成同结构 */
-global.Voice={speak,stopSpeak,createRecognizer,currentProvider,setProvider,nativeReady,getNativePlugin};
+global.Voice={speak,stopSpeak,createRecognizer,currentProvider,setProvider,nativeReady,getNativePlugin,toSichuanDialect,dialectText};
 })(window);
