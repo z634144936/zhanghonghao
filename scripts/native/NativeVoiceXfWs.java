@@ -516,10 +516,13 @@ public class NativeVoice extends Plugin {
             // v48：改用裸 PCM（aue=raw）。v47 的 MP3 分片是流式拼接，Android MediaPlayer
             // 对这种非帧边界拼接的 MP3 解码兼容差，真机播放出来是乱码听不懂。
             // 裸 PCM 用 AudioTrack 直接写，零解码，最可靠。
+            // v49 关键修复：必须显式传 tte=utf8。讯飞文档虽称默认 UTF8，但实测不传时
+            // 会把 UTF-8 中文按错误编码解读，合成出读音错乱的"乱码"（IAT 回环验证：
+            // 不传 tte -> "新年产却还郭熙蝶划付洪山堆毯"；传 tte=utf8 -> 原文完全一致）。
             biz.put("aue", "raw");
-            biz.put("sfl", 1);
             biz.put("auf", "audio/L16;rate=16000");
             biz.put("vcn", TTS_VOICE);               // 精品女声
+            biz.put("tte", "utf8");                  // v49：文本按 UTF-8 解读，根治乱码
             // rate 前端传 0.72(慢)/0.85(正常)/1.0(快)；讯飞 speed 0-100，默认50
             int speed = Math.round((rate - 0.72f) / 0.28f * 34f) + 33; // 33..67
             if (speed < 0) speed = 0; if (speed > 100) speed = 100;
