@@ -683,7 +683,7 @@ body.native-full #el-home .baby-video-wrap{
         <button class="btn btn-ghost btn-huge" id="lg-code" onclick="window.__GATE__&&window.__GATE__.dispatch('lg-code')">孩子已登录？用家庭码连接</button>
       </div>
       <div class="lg-hint" id="lg-hint"></div>
-      <div class="lg-build" id="lg-build">版本 v42 · 2026-12-12</div>
+      <div class="lg-build" id="lg-build">版本 v43 · 2026-12-12</div>
     </div>
   </div>
 
@@ -692,7 +692,7 @@ body.native-full #el-home .baby-video-wrap{
     <div class="modal-card" id="modal-card"></div>
   </div>
   <div class="toast" id="toast"></div>
-  <div class="ver-watermark">v42 · 12-12</div>
+  <div class="ver-watermark">v43 · 12-12</div>
 </div>
 
 <!-- v11 门禁：HTML 内联，零外部依赖 -->
@@ -708,7 +708,7 @@ body.native-full #el-home .baby-video-wrap{
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v42 · 2026-12-12';
+var BUILD='v43 · 2026-12-12';
 var SESSION_KEY='workbuddy-cloud.session.'+((global.CloudNSW&&global.CloudNSW.PUB&&global.CloudNSW.PUB.publishableKey)||'wbpk_lZjvbISp0dat9BRz364tgY_Yljl7Nd5aSCpTWCGpnQYu5cSktNaYu3f');
 var VERIFIED_KEY='ns_gate_verified_v11';
 
@@ -907,5 +907,84 @@ ${l.stack}`)}else c=(_o$stack=o===null||o===void 0?void 0:o.stack)!==null&&_o$st
 <script src="js/match3.js?v=61"></script>
 <script src="js/goldminer.js?v=61"></script>
 <script src="js/app.js?v=61"></script>
+<script>
+/* v43 侧滑返回：在屏幕左侧区域滑动返回上一页（复用 APK.handleBack 的返回栈）。
+   起点限定左侧 28%、需水平滑动为主，排除游戏页与根页面，带跟手动画。 */
+(function(){
+  var EDGE=0.28, NEED=0.16, MINPX=58;
+  // 根页面禁止侧滑（避免误触退出 App）；游戏页滑动是游戏操作，禁用
+  var DISABLED={'el-home':1,'fam-home':1,'el-welcome':1,'fam-login':1,'el-setup':1,'el-match3':1,'el-goldminer':1};
+  var sx=0, sy=0, tracking=false, dragging=false, el=null, w=0, lastDx=0, lastDir=1;
+
+  function activeEl(){
+    var ids=['#phone-elder','#phone-family'];
+    for(var i=0;i<ids.length;i++){
+      var p=document.querySelector(ids[i]);
+      if(p && !p.classList.contains('hidden')) return p.querySelector('.screen.active');
+    }
+    return document.querySelector('.screen.active');
+  }
+  function resetAll(){
+    var all=document.querySelectorAll('.screen');
+    for(var i=0;i<all.length;i++){
+      all[i].style.transition=''; all[i].style.transform='';
+      all[i].style.opacity=''; all[i].style.boxShadow=''; all[i].style.borderRadius='';
+    }
+  }
+
+  document.addEventListener('touchstart',function(e){
+    if(e.touches.length!==1) return;
+    var modal=document.getElementById('modal-layer');
+    if(modal && !modal.classList.contains('hidden')) return; // 弹窗打开时不接管
+    var t=e.touches[0];
+    var ae=activeEl(); if(!ae) return;
+    if(DISABLED[ae.id]) return;
+    w=window.innerWidth||document.documentElement.clientWidth||390;
+    if(t.clientX > w*EDGE) return; // 必须在左侧区域起手
+    sx=t.clientX; sy=t.clientY; tracking=true; dragging=false;
+    el=ae; lastDx=0; lastDir=1;
+  },{passive:true});
+
+  document.addEventListener('touchmove',function(e){
+    if(!tracking||!el) return;
+    var t=e.touches[0], dx=t.clientX-sx, dy=t.clientY-sy;
+    if(!dragging){
+      if(Math.abs(dx)<=6 || Math.abs(dy)>Math.abs(dx)*0.9) return; // 还没判定为侧滑
+      dragging=true;
+    }
+    var dir=dx>=0?1:-1, move=Math.min(Math.abs(dx), w);
+    lastDx=move; lastDir=dir;
+    el.style.transition='none';
+    el.style.transform='translateX('+(dir*move)+'px)';
+    el.style.opacity=String(Math.max(0.72,1-move/(w*2)));
+    el.style.boxShadow=(dir>0?'10px':'-10px')+' 0 30px rgba(0,0,0,.28)';
+    try{ if(e.cancelable) e.preventDefault(); }catch(err){}
+  },{passive:false});
+
+  function finish(){
+    if(!tracking) return;
+    tracking=false;
+    if(!el){ dragging=false; return; }
+    var need=Math.max(MINPX, w*NEED);
+    if(dragging && lastDx>=need){
+      el.style.transition='transform .2s ease-out, opacity .2s';
+      el.style.transform='translateX('+(lastDir*100)+'%)';
+      el.style.opacity='0';
+      setTimeout(function(){
+        try{ if(window.APK && APK.handleBack) APK.handleBack(); }catch(err){}
+        setTimeout(resetAll,80);
+      },185);
+    }else{
+      el.style.transition='transform .22s ease, opacity .22s, box-shadow .22s';
+      el.style.transform='translateX(0)';
+      el.style.opacity='1'; el.style.boxShadow='';
+      setTimeout(function(){ el.style.transition=''; el.style.transform=''; el.style.opacity=''; },240);
+    }
+    dragging=false;
+  }
+  document.addEventListener('touchend',finish,{passive:true});
+  document.addEventListener('touchcancel',finish,{passive:true});
+})();
+</script>
 </body>
 </html>
