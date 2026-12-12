@@ -653,6 +653,27 @@ body.native-full .qc-icon{width:40px;height:40px;font-size:21px}
 body.native-full .topbar{position:sticky;top:0}
 /* 游戏/回忆墙/设置等滚动页：铺满且可滚 */
 body.native-full .screen:not(#el-home){overflow-y:auto;-webkit-overflow-scrolling:touch}
+/* v46：两个游戏铺满整屏（消除棋盘/画布上下的大片留白） */
+body.native-full #el-match3,
+body.native-full #el-goldminer{display:flex!important;flex-direction:column!important;overflow:hidden!important}
+body.native-full #el-match3 .game-play,
+body.native-full #el-goldminer .game-play{
+  flex:1 1 auto!important;min-height:0!important;height:auto!important;
+  box-sizing:border-box!important;gap:8px!important;padding:10px 12px 12px!important
+}
+/* 消消乐：棋盘吃掉剩余高度，8 行按可用高度均分，格子自适应填满 */
+body.native-full #m3-board{
+  flex:1 1 auto!important;min-height:0!important;height:auto!important;
+  grid-template-rows:repeat(8,minmax(0,1fr))!important;gap:3px!important;padding:8px!important
+}
+body.native-full #m3-board .m3cell{aspect-ratio:auto!important;height:100%!important;font-size:clamp(20px,5vw,34px)!important}
+/* 黄金矿工：画布容器吃掉剩余高度，画布逻辑尺寸由 JS 按容器动态计算（不拉伸变形） */
+body.native-full #el-goldminer .gm-canvas-wrap{
+  flex:1 1 auto!important;min-height:0!important;height:auto!important;width:100%!important;margin:0!important
+}
+body.native-full #gm-canvas{display:block;width:100%!important;height:100%!important}
+body.native-full #el-goldminer .game-tools,
+body.native-full #el-match3 .game-tools{position:static!important;flex:0 0 auto!important;margin-top:0!important}
 /* v22：高度交给 CSS 100% 自管理（html,body.native-full 已 height:100%）。
    不再用 JS 写入的 --app-h——v21 取 visualViewport/innerHeight/clientHeight 最小值，
    真机上某个源偏小会把整个容器压成半屏，导致内容浮空、下半屏空白（用户截图症状）。

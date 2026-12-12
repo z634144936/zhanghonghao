@@ -6,7 +6,7 @@
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
 <title>暖孙娃 · 陪爷爷奶奶的云孙娃</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👋</text></svg>">
-<link rel="stylesheet" href="css/style.css?v=63">
+<link rel="stylesheet" href="css/style.css?v=64">
 
 <style id="ns-gate-inline">
 html body #login-gate,
@@ -72,6 +72,14 @@ body.native-full #el-home .home-bottom{grid-template-columns:repeat(5,minmax(0,1
 body.native-full #el-home .quick-card{padding:9px 0!important;font-size:13px!important;gap:3px!important}
 body.native-full #el-home .qc-icon{font-size:26px!important}
 body.native-full #el-home .qc-setting{background:linear-gradient(135deg,#9AA7B4,#6E7D8C)!important}
+/* v46：两个游戏铺满整屏，消除上下大片留白（真机强缓存外部CSS，这里内联强制生效）。 */
+body.native-full #el-match3,body.native-full #el-goldminer{display:flex!important;flex-direction:column!important;overflow:hidden!important}
+body.native-full #el-match3 .game-play,body.native-full #el-goldminer .game-play{flex:1 1 auto!important;min-height:0!important;height:auto!important;box-sizing:border-box!important;gap:8px!important;padding:10px 12px 12px!important}
+body.native-full #m3-board{flex:1 1 auto!important;min-height:0!important;height:auto!important;grid-template-rows:repeat(8,minmax(0,1fr))!important;gap:3px!important;padding:8px!important}
+body.native-full #m3-board .m3cell{aspect-ratio:auto!important;height:100%!important;font-size:clamp(20px,5vw,34px)!important}
+body.native-full #el-goldminer .gm-canvas-wrap{flex:1 1 auto!important;min-height:0!important;height:auto!important;width:100%!important;margin:0!important}
+body.native-full #gm-canvas{display:block;width:100%!important;height:100%!important}
+body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-tools{position:static!important;flex:0 0 auto!important;margin-top:0!important}
 </style>
 
 </head>
@@ -689,7 +697,7 @@ body.native-full #el-home .qc-setting{background:linear-gradient(135deg,#9AA7B4,
         <button class="btn btn-ghost btn-huge" id="lg-code" onclick="window.__GATE__&&window.__GATE__.dispatch('lg-code')">孩子已登录？用家庭码连接</button>
       </div>
       <div class="lg-hint" id="lg-hint"></div>
-      <div class="lg-build" id="lg-build">版本 v45 · 2026-12-12</div>
+      <div class="lg-build" id="lg-build">版本 v46 · 2026-12-12</div>
     </div>
   </div>
 
@@ -698,7 +706,7 @@ body.native-full #el-home .qc-setting{background:linear-gradient(135deg,#9AA7B4,
     <div class="modal-card" id="modal-card"></div>
   </div>
   <div class="toast" id="toast"></div>
-  <div class="ver-watermark">v45 · 12-12</div>
+  <div class="ver-watermark">v46 · 12-12</div>
 </div>
 
 <!-- v11 门禁：HTML 内联，零外部依赖 -->
@@ -714,7 +722,7 @@ body.native-full #el-home .qc-setting{background:linear-gradient(135deg,#9AA7B4,
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v45 · 2026-12-12';
+var BUILD='v46 · 2026-12-12';
 var SESSION_KEY='workbuddy-cloud.session.'+((global.CloudNSW&&global.CloudNSW.PUB&&global.CloudNSW.PUB.publishableKey)||'wbpk_lZjvbISp0dat9BRz364tgY_Yljl7Nd5aSCpTWCGpnQYu5cSktNaYu3f');
 var VERIFIED_KEY='ns_gate_verified_v11';
 

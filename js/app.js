@@ -1126,11 +1126,17 @@ function m3GameWin(level,stars,score,moves){
   if(S.dayGame<=10){ addGrow(5,1,'消消乐第'+level+'关'); save(); }
   else addGrow(5,1);
   const starStr='★'.repeat(stars)+'☆'.repeat(3-stars);
-  setTimeout(()=>modal({icon:'🎉',title:`${S.call}通关啦！`,text:`第 ${level} 关 · ${starStr}\n得分 ${score}，还剩 ${moves} 步。皓皓又懂事一点啦～`,buttons:[
-    {label:'下一关',cls:'btn-primary',action:()=>{ showScreen('el-match3'); M3.start(Math.min(M3.MAX_LEVEL,level+1)); }},
-    {label:'再玩一次',cls:'btn-ghost',action:()=>{ M3.start(level); }},
-    {label:'选关',cls:'btn-ghost',action:()=>showScreen('el-m3-levels')}
-  ]}),300);
+  let advanced=false; // v46：防重复——手动点了就不自动跳
+  const next=()=>{ showScreen('el-match3'); M3.start(Math.min(M3.MAX_LEVEL,level+1)); };
+  setTimeout(()=>{
+    modal({icon:'🎉',title:`${S.call}通关啦！`,text:`第 ${level} 关 · ${starStr}\n得分 ${score}，还剩 ${moves} 步。皓皓又懂事一点啦～\n${level<M3.MAX_LEVEL?'马上进入下一关…':'已是最后一关！'}`,buttons:[
+      {label:'下一关',cls:'btn-primary',action:()=>{ advanced=true; next(); }},
+      {label:'再玩一次',cls:'btn-ghost',action:()=>{ advanced=true; M3.start(level); }},
+      {label:'选关',cls:'btn-ghost',action:()=>{ advanced=true; showScreen('el-m3-levels'); }}
+    ]});
+    // v46：通关后 2.8 秒自动进入下一关（老人不用点按钮），最高关不跳
+    if(level<M3.MAX_LEVEL) setTimeout(()=>{ if(advanced) return; advanced=true; closeModal(); next(); },2800);
+  },300);
 }
 function m3GameLose(level,score){
   setTimeout(()=>modal({icon:'💪',title:'差一点点',text:`这关得了 ${score} 分，步数用完啦。${S.call}再试一次，先消下面容易连消～`,buttons:[
@@ -1155,11 +1161,17 @@ if(window.GM){
   GM.onTime=()=>{};
   GM.onWin=(level,score)=>{
     resetDay(); bumpGame(); addGrow(10,2,'黄金矿工通关'); setExpression('clap',3000);
-    setTimeout(()=>modal({icon:'🏆',title:`${S.call}真棒！`,text:`第 ${level} 关挖到 ${score} 分，达成目标啦！皓皓又懂事一点～`,buttons:[
-      {label:'下一关',cls:'btn-primary',action:()=>GM.start(level+1)},
-      {label:'再挖一次',cls:'btn-ghost',action:()=>GM.start(level)},
-      {label:'返回大厅',cls:'btn-ghost',action:()=>showScreen('el-games')}
-    ]}),350);
+    let advanced=false; // v46：防重复——手动点了就不自动跳
+    const next=()=>GM.start(level+1);
+    setTimeout(()=>{
+      modal({icon:'🏆',title:`${S.call}真棒！`,text:`第 ${level} 关挖到 ${score} 分，达成目标啦！皓皓又懂事一点～\n马上进入下一关…`,buttons:[
+        {label:'下一关',cls:'btn-primary',action:()=>{ advanced=true; next(); }},
+        {label:'再挖一次',cls:'btn-ghost',action:()=>{ advanced=true; GM.start(level); }},
+        {label:'返回大厅',cls:'btn-ghost',action:()=>{ advanced=true; showScreen('el-games'); }}
+      ]});
+      // v46：通关后 2.8 秒自动进入下一关（老人不用点按钮）
+      setTimeout(()=>{ if(advanced) return; advanced=true; closeModal(); next(); },2800);
+    },350);
   };
   GM.onLose=(level,score,target)=>{
     bumpGame(); addGrow(1,0,'玩了一局黄金矿工');

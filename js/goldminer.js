@@ -2,9 +2,9 @@
 (function () {
   'use strict';
 
-  var W = 360, H = 430;              /* 逻辑画布尺寸 */
+  var W = 360, H = 430;              /* 逻辑画布尺寸（H 在全屏铺满时按容器比例动态计算） */
   var PIVOT = { x: W / 2, y: 34 };    /* 钩子支点 */
-  var MAX_LEN = 480;
+  var MAX_LEN = 600;
   var SWING_LIMIT = 1.35;             /* 摆动幅度（弧度） */
   var SAVE_KEY = 'nuanSunWa.gm';
 
@@ -95,6 +95,26 @@
     if (!canvas) canvas = document.getElementById('gm-canvas');
     if (!canvas) return false;
     var dpr = window.devicePixelRatio || 1;
+    /* v46 铺满：全屏模式下按容器宽高比动态计算逻辑高度 H，并用统一比例缩放，
+       这样画布铺满容器且金币/钻石保持正圆不变形；游戏逻辑/碰撞全用逻辑坐标，无需改。
+       H5 模式保持原固定 360×430。 */
+    var nativeFull = document.body.classList.contains('native-full');
+    if (nativeFull) {
+      var wrap = canvas.parentElement;
+      var cw = wrap ? wrap.clientWidth : 0;
+      var ch = wrap ? wrap.clientHeight : 0;
+      if (cw > 40 && ch > 40) {
+        var scale = cw / W;                       /* 逻辑宽 360 → 容器实际宽 */
+        H = Math.round(ch / scale);               /* 逻辑高按同比例换算 → 不变形 */
+        MAX_LEN = Math.max(600, H + 120);         /* 钩子能够到加深后的底部 */
+        canvas.width = Math.round(cw * dpr);
+        canvas.height = Math.round(ch * dpr);
+        ctx = canvas.getContext('2d');
+        ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+        return true;
+      }
+    }
+    H = 430; MAX_LEN = 600;
     canvas.width = W * dpr; canvas.height = H * dpr;
     ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
