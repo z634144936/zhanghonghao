@@ -587,7 +587,16 @@
     init: function () {
       var board = document.getElementById('m3-board');
       if (board) {
+        var clickLockedUntil = 0;   // 滑动后短暂锁住 click，避免合成点击误选中
+        var tStart = null;          // 触摸起点 { x, y, cell }
+        function cellFromPoint(x, y) {
+          var el = document.elementFromPoint ? document.elementFromPoint(x, y) : null;
+          var node = el && el.closest ? el.closest('.m3cell') : null;
+          if (node && board.contains(node)) return node;
+          return null;
+        }
         board.addEventListener('click', function (e) {
+          if (Date.now() < clickLockedUntil) return;   // 滑动产生的合成点击，忽略
           var el = e.target.closest('.m3cell');
           if (!el) return;
           var a = { r: +el.dataset.r, c: +el.dataset.c };
@@ -595,6 +604,43 @@
           if (state.sel.r === a.r && state.sel.c === a.c) { state.sel = null; render(); return; }
           swap(state.sel, a);
         });
+        // 手指滑动：从一个格子滑向相邻格即交换，四方向都支持
+        board.addEventListener('touchstart', function (e) {
+          if (state.busy || state.over || !e.touches || e.touches.length !== 1) { tStart = null; return; }
+          var t = e.touches[0];
+          var node = cellFromPoint(t.clientX, t.clientY) ||
+                     (e.target.closest ? e.target.closest('.m3cell') : null);
+          if (!node) { tStart = null; return; }
+          tStart = { x: t.clientX, y: t.clientY, node: node };
+        }, { passive: true });
+        board.addEventListener('touchmove', function (e) {
+          // 棋盘内滑动阻止页面滚动，避免滑到一半页面跟着动
+          if (tStart && e.cancelable) e.preventDefault();
+        }, { passive: false });
+        board.addEventListener('touchend', function (e) {
+          if (!tStart) return;
+          var s = tStart; tStart = null;
+          var t = (e.changedTouches && e.changedTouches[0]) || null;
+          if (!t) return;
+          var dx = t.clientX - s.x, dy = t.clientY - s.y;
+          var dist = Math.sqrt(dx * dx + dy * dy);
+          // 位移太小当轻点处理，交回 click 逻辑
+          var cellEl = s.node;
+          var cellW = cellEl && cellEl.getBoundingClientRect ? cellEl.getBoundingClientRect().width : 44;
+          var TH = Math.max(18, (cellW || 44) * 0.35);
+          if (dist < TH) return;
+          // 认定是滑动：锁住随后的合成点击
+          clickLockedUntil = Date.now() + 500;
+          var a = { r: +cellEl.dataset.r, c: +cellEl.dataset.c };
+          var b = { r: a.r, c: a.c };
+          if (Math.abs(dx) >= Math.abs(dy)) b.c += dx > 0 ? 1 : -1;
+          else b.r += dy > 0 ? 1 : -1;
+          // 滑出边界则忽略
+          if (b.r < 0 || b.r >= ROWS || b.c < 0 || b.c >= COLS) return;
+          state.sel = null; state.hintCells = [];
+          swap(a, b);
+        }, { passive: true });
+        board.addEventListener('touchcancel', function () { tStart = null; });
       }
       var q = function (s) { return document.querySelector(s); };
       if (q('#m3-hint')) q('#m3-hint').addEventListener('click', function () {
