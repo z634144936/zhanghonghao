@@ -193,7 +193,7 @@ button{cursor:pointer;border:none;background:none}
 .feed-btn{background:#fff;border:2px solid var(--orange);color:var(--orange-d);border-radius:22px;padding:8px 14px;font-size:14px;font-weight:900;box-shadow:var(--card-shadow);transition:.18s}
 .feed-btn:active{transform:scale(.94)}
 /* 底部四宫格快捷入口：统一白卡 + 彩色圆icon */
-.home-bottom{flex-shrink:0;background:#fff;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 12px 16px;border-top:1px solid var(--line)}
+.home-bottom{flex-shrink:0;background:#fff;display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:12px 10px 16px;border-top:1px solid var(--line)}
 .quick-card{display:flex;flex-direction:column;align-items:center;gap:5px;background:#fff;border-radius:16px;padding:9px 2px 8px;font-size:14px;font-weight:900;color:var(--brown);border:1px solid var(--line);transition:.18s;box-shadow:0 2px 8px rgba(120,80,40,.06)}
 .quick-card:active{transform:scale(.94)}
 .qc-icon{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:23px;color:#fff}
@@ -201,6 +201,7 @@ button{cursor:pointer;border:none;background:none}
 .qc-cam{background:linear-gradient(135deg,#8FC0A6,#6C9C82)}
 .qc-game{background:linear-gradient(135deg,#A9A3DC,#8278C0)}
 .qc-sos{background:linear-gradient(135deg,#F08A7E,#DC5F55)}
+.qc-setting{background:linear-gradient(135deg,#9AA7B4,#6E7D8C)}
 
 /* ============ P4 聊天 ============ */
 #el-chat{display:flex;flex-direction:column;overflow:hidden}
@@ -574,8 +575,8 @@ body.font-1 .viewport{zoom:.94}
   /* 底部四宫格固定贴住可视区底部：不受 100vh 与真实视口高度差、系统导航栏影响 */
   .home-bottom{
     position:fixed;left:0;right:0;bottom:0;z-index:40;
-    grid-template-columns:repeat(4,minmax(0,1fr));
-    padding:10px 8px calc(10px + env(safe-area-inset-bottom));gap:6px;
+    grid-template-columns:repeat(5,minmax(0,1fr));
+    padding:10px 6px calc(10px + env(safe-area-inset-bottom));gap:5px;
   }
   /* 给固定底栏留出滚动余量，内容滚到底不会被遮住 */
   #el-home .home-top{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
@@ -642,9 +643,9 @@ body.native-full .family-compose{
 /* 底部四宫格：固定贴可视区底，安全区留白 */
 body.native-full .home-bottom{
   position:fixed!important;left:0;right:0;bottom:0;z-index:40;
-  grid-template-columns:repeat(4,minmax(0,1fr));
-  padding:10px 8px calc(10px + env(safe-area-inset-bottom));
-  gap:6px;
+  grid-template-columns:repeat(5,minmax(0,1fr));
+  padding:10px 6px calc(10px + env(safe-area-inset-bottom));
+  gap:5px;
 }
 body.native-full .quick-card{padding:9px 0;font-size:14px}
 body.native-full .qc-icon{width:40px;height:40px;font-size:21px}
