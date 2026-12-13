@@ -540,15 +540,16 @@
     } else cls += ' empty';
     // 豆荚加发光
     if (cell.bean) cls += ' bean-cell';
-    // 动物头顶盖一层冰（半透明，能看到下面的动物），双层冰更厚
+    // 动物头顶盖一层冰（半透明能看到动物），带醒目雪花+裂纹+大号数字徽章，双层更厚
     if (cell.ice > 0) {
       inner += '<span class="ice-plate' + (cell.ice > 1 ? ' lv2' : '') + '">'
-        + '<i class="ice-crack"></i><i class="ice-crack c2"></i>'
+        + '<i class="ice-crack"></i><i class="ice-crack c2"></i><i class="ice-crack c3"></i>'
+        + '<span class="ice-snow">❄️</span>'
         + '<b class="ice-num">' + cell.ice + '</b></span>';
     }
-    // 毒液冒泡覆盖层
-    if (cell.venom) inner += '<span class="ven-plate"></span>';
-    // 藤蔓缠绕覆盖层
+    // 毒液：醒目🦠图标 + 冒泡紫色覆盖层
+    if (cell.venom) inner += '<span class="ven-plate"><b class="ven-icon">🦠</b></span>';
+    // 藤蔓缠绕覆盖层：加大🔒
     if (cell.vine) inner += '<span class="vin-plate"><b>🔒</b></span>';
     // 敲碎瞬间：冰渣飞散 + 冰层碎裂动画
     if (cell.clearing && cell.ice > 0) {
