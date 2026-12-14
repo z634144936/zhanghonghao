@@ -26,7 +26,26 @@ async function init(){
     return loggedIn;
   }catch(e){ loggedIn=false; return false; }
 }
-function isLoggedIn(){ return loggedIn; }
+/* v61：登录态自愈。
+   老逻辑只在页面加载时 bootCloud 调一次 init()；若用户走「欢迎回来→进入」
+   路径（gate.js quickEnter 只调 CloudNSW.getSession，不刷新 CloudSync），
+   loggedIn 会卡在 false —— 于是 save() 不上传、pull() 直接 return，双向消息全断。
+   这里让 isLoggedIn 以 localStorage 里的真实 session 为准，并在 pull/pushNow
+   内部按需自动 init，任何进入路径都能自愈。 */
+function _storedSession(){
+  try{
+    var raw=localStorage.getItem(SESSION_KEY);
+    if(!raw) return null;
+    var s=JSON.parse(raw);
+    return (s&&s.accessToken&&s.user)?s:null;
+  }catch(e){ return null; }
+}
+function isLoggedIn(){ return loggedIn || !!_storedSession(); }
+async function ensureReady(){
+  if(loggedIn) return true;
+  try{ await init(); }catch(e){}
+  return !!loggedIn;
+}
 function getUser(){ return session&&session.user; }
 function getFamilyCode(){ return familyCode(session&&session.user&&session.user.id); }
 
@@ -91,13 +110,13 @@ function mergeFamilyChat(a,b){
 
 /* 上传状态（防抖，由 app.js 的 save() 调用） */
 function schedulePush(S){
-  if(!loggedIn) return;
+  if(!isLoggedIn()) return;
   clearTimeout(pushTimer);
   pushTimer=setTimeout(()=>pushNow(S).catch(e=>console.warn('[sync] push',e&&e.message||e)),1500);
 }
 let pushing=false;
 async function pushNow(S){
-  if(!loggedIn||pushing) return;
+  if(!await ensureReady()||pushing) return;
   pushing=true;
   try{
     const payload=slim(S);
@@ -113,7 +132,7 @@ async function pushNow(S){
 
 /* 拉取云端状态，返回精简对象或 null */
 async function pull(){
-  if(!loggedIn) return null;
+  if(!await ensureReady()) return null;
   try{
     pulling=true;
     const data=await CloudNSW.loadFamily(FAMILY_CODE);

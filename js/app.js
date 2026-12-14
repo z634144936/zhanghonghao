@@ -1887,8 +1887,11 @@ function gateHint(msg){ const h=$('#lg-hint'); if(h) h.textContent=msg||''; }
 function gateDone(){
   $('#login-gate').classList.add('hidden');
   updateCloudAccountUI();
-  // 拉取云端数据后进入正常流程
-  CloudSync.pull().then(remote=>{
+  // v61：门禁放行后强制重建云会话。
+  // quickEnter（欢迎回来→进入）只调了 CloudNSW.getSession，没刷新 CloudSync.loggedIn；
+  // 若 bootCloud 那次 init 因时序失败，登录态会卡在 false，导致消息不上云也不拉取。
+  // 这里显式 init 一次，确保随后 pull / save / 轮询都处于已登录状态。
+  Promise.resolve(window.CloudSync&&CloudSync.init()).catch(()=>{}).then(()=>CloudSync.pull()).then(remote=>{
     if(remote){
       ['memory','reminders','familyChat','activity','sosContact','fontLevel','volume','call','babyName','firstDay','totalChat','totalPhoto','totalGame','setupDone'].forEach(k=>{
         if(remote[k]!==undefined) S[k]=remote[k];
