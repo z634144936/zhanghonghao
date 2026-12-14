@@ -540,17 +540,20 @@
     } else cls += ' empty';
     // 豆荚加发光
     if (cell.bean) cls += ' bean-cell';
-    // 动物头顶盖一层冰（半透明能看到动物），带醒目雪花+裂纹+大号数字徽章，双层更厚
+    // v58: 障碍层样式全部写成行内 style —— 真机WebView强缓存外部CSS时，行内样式优先级最高，绝不失效
+    // 动物头顶盖一层冰（深蓝整格+超大白雪花❄+红色数字徽章），双层更深
     if (cell.ice > 0) {
-      inner += '<span class="ice-plate' + (cell.ice > 1 ? ' lv2' : '') + '">'
-        + '<i class="ice-crack"></i><i class="ice-crack c2"></i><i class="ice-crack c3"></i>'
-        + '<span class="ice-snow">❄️</span>'
-        + '<b class="ice-num">' + cell.ice + '</b></span>';
+      var iceBg = cell.ice > 1
+        ? 'linear-gradient(135deg,#3aa6e8,#1565a8 50%,#0d4d85)'
+        : 'linear-gradient(135deg,#5ec8f5,#2b93d6 45%,#1a78b8)';
+      inner += '<span class="ice-plate" style="position:absolute;inset:0;border-radius:10px;z-index:3;pointer-events:none;overflow:hidden;background:' + iceBg + ';box-shadow:inset 0 0 0 3px #eaf8ff,inset 0 0 0 5px rgba(26,120,184,.7),inset 0 -6px 12px rgba(0,60,110,.5)">'
+        + '<span style="position:absolute;left:50%;top:47%;transform:translate(-50%,-50%);font-size:1.05em;line-height:1;color:#fff;text-shadow:0 0 5px #0a5a90,0 1px 3px rgba(0,50,90,.85);z-index:4">❄</span>'
+        + '<b style="position:absolute;right:-3px;top:-4px;font-size:16px;font-weight:900;color:#fff;background:#E53935;border:2px solid #fff;border-radius:50%;width:26px;height:26px;line-height:22px;text-align:center;z-index:7;box-shadow:0 2px 5px rgba(0,0,0,.45)">' + cell.ice + '</b></span>';
     }
-    // 毒液：醒目🦠图标 + 冒泡紫色覆盖层
-    if (cell.venom) inner += '<span class="ven-plate"><b class="ven-icon">🦠</b></span>';
-    // 藤蔓缠绕覆盖层：加大🔒
-    if (cell.vine) inner += '<span class="vin-plate"><b>🔒</b></span>';
+    // 毒液：醒目🦠图标 + 紫色覆盖层（行内样式）
+    if (cell.venom) inner += '<span class="ven-plate" style="position:absolute;inset:0;border-radius:10px;z-index:3;pointer-events:none;overflow:hidden;background:radial-gradient(circle at 34% 28%,#c257db,#7a1ea6);box-shadow:inset 0 0 0 3px #e9a6ff"><b style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:1.02em;line-height:1;color:#fff;z-index:4">🦠</b></span>';
+    // 藤蔓缠绕覆盖层：深绿粗框🔒（行内样式）
+    if (cell.vine) inner += '<span class="vin-plate" style="position:absolute;inset:0;border-radius:10px;z-index:3;pointer-events:none;box-shadow:inset 0 0 0 5px #2e8b1f,inset 0 0 0 8px rgba(46,139,31,.5);background:repeating-linear-gradient(45deg,transparent 0 9px,rgba(46,139,31,.28) 9px 13px)"><b style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:1em">🔒</b></span>';
     // 敲碎瞬间：冰渣飞散 + 冰层碎裂动画
     if (cell.clearing && cell.ice > 0) {
       cls += ' shattering';
