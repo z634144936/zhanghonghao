@@ -347,6 +347,7 @@
   function clearSet(toClear, comboNum, specials) {
     var lv = state.level;
     var hasIce = false, hasVenom = false;
+    var iceLeft = [];   // v59：双层冰要留到同格第二次消除，不能一消就全没
     toClear.forEach(function (p) {
       var cell = state.grid[p.r][p.c];
       if (cell) {
@@ -369,7 +370,9 @@
         }
         if (cell.ice > 0) {
           cell.ice--;
-          if (lv.goal.type === 'ice') state.progress++;
+          // 只在冰层真正归零时记一次进度，双层冰需要敲两次才算一块
+          if (cell.ice <= 0 && lv.goal.type === 'ice') state.progress++;
+          if (cell.ice > 0) iceLeft.push({ r: p.r, c: p.c, n: cell.ice });
           state.score += 30;
         }
         if (cell.venom) {
@@ -387,6 +390,11 @@
         cell.sp = s.type;
       });
       gravity(lv);
+      // 冰属于"格子"，不属于某个动物；补齐后新落下来的动物仍在冰里
+      iceLeft.forEach(function (x) {
+        var nc = state.grid[x.r] && state.grid[x.r][x.c];
+        if (nc) nc.ice = Math.max(nc.ice || 0, x.n);
+      });
       var got = collectBeans();
       if (got) gravity(lv);
       render();
@@ -530,34 +538,67 @@
   }
 
   /* ---------- 渲染 ---------- */
+  /* v59：障碍不再依赖"绝对定位覆盖层 + inset"。真机旧 WebView 可能不画这层节点，
+     所以直接把冰/毒/藤画在 .m3cell 自身：背景、边框、图标、数字全写成格子本体行内样式。
+     即使外部 CSS 被 WebView 强缓存，inline style 仍然生效；老人一眼就能看到是哪一格。 */
   function cellHTML(cell, r, c) {
-    var cls = 'm3cell', inner = '';
-    if (cell.bean) { cls += ' bean'; inner = '🫘'; }
+    var cls = 'm3cell';
+    var face = '';
+    if (cell.bean) { cls += ' bean'; face = '🫘'; }
     else if (cell.c >= 0) {
       cls += ' a' + cell.c;
-      inner = ANIMALS[cell.c];
-      if (cell.sp) { inner = '<b class="fx">' + FX_ICON[cell.sp] + '</b>' + inner; cls += ' sp'; }
+      face = ANIMALS[cell.c];
+      if (cell.sp) { face = '<b class="fx">' + FX_ICON[cell.sp] + '</b>' + face; cls += ' sp'; }
     } else cls += ' empty';
-    // 豆荚加发光
     if (cell.bean) cls += ' bean-cell';
-    // v58: 障碍层样式全部写成行内 style —— 真机WebView强缓存外部CSS时，行内样式优先级最高，绝不失效
-    // 动物头顶盖一层冰（深蓝整格+超大白雪花❄+红色数字徽章），双层更深
+
+    var inner = face;
+    var cellStyle = '';
+
+    // 冰：整格深蓝 + 左上❄ + 右上红色层数徽章，动物保留但压暗作底
     if (cell.ice > 0) {
+      cls += ' v59-ice-cell';
       var iceBg = cell.ice > 1
         ? 'linear-gradient(135deg,#3aa6e8,#1565a8 50%,#0d4d85)'
         : 'linear-gradient(135deg,#5ec8f5,#2b93d6 45%,#1a78b8)';
-      inner += '<span class="ice-plate" style="position:absolute;inset:0;border-radius:10px;z-index:3;pointer-events:none;overflow:hidden;background:' + iceBg + ';box-shadow:inset 0 0 0 3px #eaf8ff,inset 0 0 0 5px rgba(26,120,184,.7),inset 0 -6px 12px rgba(0,60,110,.5)">'
-        + '<span style="position:absolute;left:50%;top:47%;transform:translate(-50%,-50%);font-size:1.05em;line-height:1;color:#fff;text-shadow:0 0 5px #0a5a90,0 1px 3px rgba(0,50,90,.85);z-index:4">❄</span>'
-        + '<b style="position:absolute;right:-3px;top:-4px;font-size:16px;font-weight:900;color:#fff;background:#E53935;border:2px solid #fff;border-radius:50%;width:26px;height:26px;line-height:22px;text-align:center;z-index:7;box-shadow:0 2px 5px rgba(0,0,0,.45)">' + cell.ice + '</b></span>';
+      cellStyle += 'background:' + iceBg + '!important;'
+        + 'box-shadow:inset 0 0 0 3px #eaf8ff,inset 0 0 0 6px rgba(26,120,184,.75),inset 0 -6px 12px rgba(0,60,110,.55)!important;'
+        + 'position:relative!important;';
+      inner = '<span class="v59-ob v59-ice-ob" style="position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:100%;box-sizing:border-box;z-index:3">'
+        + '<span style="font-size:.78em;opacity:.62;filter:grayscale(.35)">' + inner + '</span>'
+        + '<b class="v59-ice-icon" style="position:absolute;left:3px;top:1px;font-size:.72em;line-height:1;color:#fff;text-shadow:0 0 4px #0a5a90,0 1px 2px rgba(0,50,90,.85);z-index:4">❄</b>'
+        + '<b class="v59-ice-num" style="position:absolute;right:-2px;top:-3px;font-size:14px;font-weight:900;color:#fff;background:#E53935;border:2px solid #fff;border-radius:50%;width:24px;height:24px;line-height:20px;text-align:center;z-index:7;box-shadow:0 2px 5px rgba(0,0,0,.45)">' + cell.ice + '</b>'
+        + '</span>';
     }
-    // 毒液：醒目🦠图标 + 紫色覆盖层（行内样式）
-    if (cell.venom) inner += '<span class="ven-plate" style="position:absolute;inset:0;border-radius:10px;z-index:3;pointer-events:none;overflow:hidden;background:radial-gradient(circle at 34% 28%,#c257db,#7a1ea6);box-shadow:inset 0 0 0 3px #e9a6ff"><b style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:1.02em;line-height:1;color:#fff;z-index:4">🦠</b></span>';
-    // 藤蔓缠绕覆盖层：深绿粗框🔒（行内样式）
-    if (cell.vine) inner += '<span class="vin-plate" style="position:absolute;inset:0;border-radius:10px;z-index:3;pointer-events:none;box-shadow:inset 0 0 0 5px #2e8b1f,inset 0 0 0 8px rgba(46,139,31,.5);background:repeating-linear-gradient(45deg,transparent 0 9px,rgba(46,139,31,.28) 9px 13px)"><b style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:1em">🔒</b></span>';
-    // 敲碎瞬间：冰渣飞散 + 冰层碎裂动画
+
+    // 毒液：整格紫红 + 中央🦠
+    if (cell.venom) {
+      cls += ' v59-venom-cell';
+      cellStyle += 'background:radial-gradient(circle at 34% 28%,#c257db,#7a1ea6)!important;'
+        + 'box-shadow:inset 0 0 0 3px #e9a6ff,inset 0 0 10px rgba(60,10,90,.6)!important;'
+        + 'position:relative!important;';
+      inner = '<span class="v59-ob v59-venom-ob" style="position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:100%;box-sizing:border-box;z-index:3">'
+        + '<span style="font-size:.74em;opacity:.5">' + inner + '</span>'
+        + '<b style="position:absolute;left:50%;top:47%;transform:translate(-50%,-50%);font-size:.95em;color:#fff;text-shadow:0 1px 3px rgba(40,0,60,.85);z-index:4">🦠</b>'
+        + '</span>';
+    }
+
+    // 藤蔓：深绿粗框 + 右下🔒
+    if (cell.vine) {
+      cls += ' v59-vine-cell';
+      cellStyle += 'box-shadow:inset 0 0 0 5px #2e8b1f,inset 0 0 0 8px rgba(46,139,31,.55)!important;'
+        + 'background:repeating-linear-gradient(45deg,transparent 0 9px,rgba(46,139,31,.24) 9px 13px)!important;'
+        + 'position:relative!important;';
+      inner = '<span class="v59-ob v59-vine-ob" style="position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:100%;box-sizing:border-box;z-index:3">'
+        + inner
+        + '<b style="position:absolute;right:1px;bottom:0;font-size:.62em;z-index:4">🔒</b>'
+        + '</span>';
+    }
+
+    // 敲碎瞬间：冰渣飞散（显式 top/left/width/height，不用 inset）
     if (cell.clearing && cell.ice > 0) {
       cls += ' shattering';
-      inner += '<span class="shards">'
+      inner += '<span class="shards" style="position:absolute;top:0;left:0;width:100%;height:100%;z-index:5;pointer-events:none">'
         + '<i class="shard s1"></i><i class="shard s2"></i><i class="shard s3"></i>'
         + '<i class="shard s4"></i><i class="shard s5"></i><i class="shard s6"></i></span>';
     }
@@ -565,7 +606,8 @@
     if (cell.clearing) cls += ' clearing';
     if (state.sel && state.sel.r === r && state.sel.c === c) cls += ' sel';
     if (state.hintCells.some(function (p) { return p.r === r && p.c === c; })) cls += ' hint';
-    return '<div class="' + cls + '" data-r="' + r + '" data-c="' + c + '">' + inner + '</div>';
+    var styleAttr = cellStyle ? ' style="' + cellStyle + '"' : '';
+    return '<div class="' + cls + '" data-r="' + r + '" data-c="' + c + '"' + styleAttr + '>' + inner + '</div>';
   }
 
   function render() {
@@ -785,6 +827,18 @@
       };
     },
     getGrid: function () { return state.grid.map(function (row) { return row.map(function (x) { return x.c; }); }); },
+    // v59 自检用：真机控制台可直接看第8关是否真的有4块冰
+    getObstacleStats: function () {
+      var ice = 0, venom = 0, vine = 0, bean = 0;
+      for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) {
+        var x = state.grid[r][c];
+        if (x.ice > 0) ice++;
+        if (x.venom) venom++;
+        if (x.vine) vine++;
+        if (x.bean) bean++;
+      }
+      return { ice: ice, venom: venom, vine: vine, bean: bean, goal: state.level && state.level.goal };
+    },
     MAX_LEVEL: MAX_LEVEL,
     findHint: findHint,
     doSwap: function (r1, c1, r2, c2) { return swap({ r: r1, c: c1 }, { r: r2, c: c2 }); },
