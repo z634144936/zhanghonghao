@@ -61,16 +61,54 @@ function slim(S){
   return d;
 }
 
+/* v60：按消息 id 合并两端 familyChat。
+   根因修复：APK 每次 save() 都整包 upsert 云端，本地旧消息会把小程序刚发的消息抹掉。
+   合并时以云端为底、本地补新；同一条消息优先保留真实图片 data URL，照片只保留一份。
+   两端 id 都是 "<毫秒时间戳>-<随机数>"，可直接按时间戳排序。 */
+function msgKey(m){ return m&&m.id!=null?String(m.id):''; }
+function msgSeq(m){
+  var k=msgKey(m).split('-')[0], n=Number(k);
+  return isFinite(n)?n:0;
+}
+function mergeFamilyChat(a,b){
+  var map=new Map();
+  function put(m){
+    if(!m||typeof m!=='object') return;
+    var k=msgKey(m)||('x'+Date.now()+'-'+Math.random());
+    var prev=map.get(k);
+    if(!prev){ map.set(k,Object.assign({},m)); return; }
+    var out=Object.assign({},prev,m);
+    if(prev.image&&prev.image!=='[照片]'&&(!m.image||m.image==='[照片]')) out.image=prev.image;
+    if(m.image&&m.image!=='[照片]'&&(!prev.image||prev.image==='[照片]')) out.image=m.image;
+    if(prev.imagePath&&!m.imagePath) out.imagePath=prev.imagePath;
+    if(m.imagePath&&!prev.imagePath) out.imagePath=m.imagePath;
+    map.set(k,out);
+  }
+  (Array.isArray(a)?a:[]).forEach(put);
+  (Array.isArray(b)?b:[]).forEach(put);
+  return Array.from(map.values()).sort(function(x,y){ return msgSeq(x)-msgSeq(y); }).slice(-60);
+}
+
 /* 上传状态（防抖，由 app.js 的 save() 调用） */
 function schedulePush(S){
   if(!loggedIn) return;
   clearTimeout(pushTimer);
   pushTimer=setTimeout(()=>pushNow(S).catch(e=>console.warn('[sync] push',e&&e.message||e)),1500);
 }
+let pushing=false;
 async function pushNow(S){
-  if(!loggedIn||pulling) return;
-  await CloudNSW.saveFamily(FAMILY_CODE,slim(S));
-  console.log('[sync] 状态已上云', new Date().toLocaleTimeString('zh-CN'));
+  if(!loggedIn||pushing) return;
+  pushing=true;
+  try{
+    const payload=slim(S);
+    // 上传前先读一次云端并把 familyChat 合并进来，绝不用本地旧列表覆盖小程序新消息
+    try{
+      const remote=await CloudNSW.loadFamily(FAMILY_CODE);
+      if(remote&&Array.isArray(remote.familyChat)) payload.familyChat=mergeFamilyChat(remote.familyChat,payload.familyChat);
+    }catch(e){ console.warn('[sync] 合并云端消息失败，按本地上传',e&&e.message||e); }
+    await CloudNSW.saveFamily(FAMILY_CODE,payload);
+    console.log('[sync] 状态已上云', new Date().toLocaleTimeString('zh-CN'));
+  }finally{ pushing=false; }
 }
 
 /* 拉取云端状态，返回精简对象或 null */
@@ -125,5 +163,5 @@ async function importBindCode(code){
   return loggedIn;
 }
 
-global.CloudSync={init,isLoggedIn,getUser,getFamilyCode,sendCode,verifyCode,schedulePush,pushNow,pull,signOut,slim,FAMILY_CODE,exportBindCode,importBindCode,SESSION_KEY};
+global.CloudSync={init,isLoggedIn,getUser,getFamilyCode,sendCode,verifyCode,schedulePush,pushNow,pull,signOut,slim,mergeFamilyChat,FAMILY_CODE,exportBindCode,importBindCode,SESSION_KEY};
 })(window);

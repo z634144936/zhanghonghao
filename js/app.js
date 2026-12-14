@@ -105,7 +105,7 @@ function showScreen(id){
   viewport.scrollTop=0;
   if(window.APK) APK.pushScreen(id);
   if(id==='el-home') renderHome();
-  if(id==='el-family'){ renderFamilyChat('elder'); clearFamilyUnread('elder'); }
+  if(id==='el-family'){ renderFamilyChat('elder'); refreshFamilyFromCloud(true).then(()=>clearFamilyUnread('elder')); }
   if(id==='el-house') renderHouse();
   if(id==='el-remind') renderReminders();
   if(id==='el-memory') renderMemory();
@@ -120,7 +120,7 @@ function showScreen(id){
     else { try{ window.GameAudio.bgmStop(); }catch(e){} }
   }
   if(id==='fam-home') renderFamilyHome();
-  if(id==='fam-msg'){ renderFamilyChat('family'); clearFamilyUnread('family'); }
+  if(id==='fam-msg'){ renderFamilyChat('family'); refreshFamilyFromCloud(true); clearFamilyUnread('family'); }
   if(id==='fam-remind') renderFamilyReminders();
   if(id==='fam-bind') drawQR();
 }
@@ -1496,6 +1496,33 @@ function updateFamilyBadge(){
     pv.textContent=last?(n>0?'未读 · ':'')+famMsgLabel(last).slice(0,24):'还没有新消息';
   }
 }
+/* v60：家人消息互通——定时/进入页面/回前台都从云端合并最新 familyChat。
+   之前只在启动和登录时拉一次，小程序在 APK 开着时发的消息永远进不来。 */
+let familyRefreshing=false, lastFamilyPull=0;
+async function refreshFamilyFromCloud(quiet){
+  if(!(window.CloudSync&&CloudSync.isLoggedIn())||familyRefreshing) return;
+  const now=Date.now(); if(now-lastFamilyPull<2500) return;
+  familyRefreshing=true; lastFamilyPull=now;
+  try{
+    const remote=await CloudSync.pull(); if(!remote) return;
+    const local=Array.isArray(S.familyChat)?S.familyChat:[];
+    const seen=new Set(local.map(m=>String(m.id)));
+    const merged=CloudSync.mergeFamilyChat(remote.familyChat||[],local);
+    const added=merged.filter(m=>!seen.has(String(m.id))&&m.from==='family');
+    const changed=merged.length!==local.length||merged.some((m,i)=>JSON.stringify(m)!==JSON.stringify(local[i]));
+    if(changed){
+      S.familyChat=merged;
+      const active=$$('.screen.active').find(el=>el.offsetParent!==null);
+      if(active&&active.id==='el-family') S.familyUnread.elder=0;
+      else if(added.length){
+        S.familyUnread.elder=(S.familyUnread.elder||0)+added.length;
+        if(!quiet) toast('子女发来新消息');
+      }
+      save(); renderFamilyChat('elder'); renderFamilyChat('family'); renderFamilyHome(); updateFamilyBadge();
+    }
+  }catch(e){ console.warn('[sync] 拉取家人消息失败',e&&e.message||e); }
+  finally{ familyRefreshing=false; }
+}
 function renderFamilyChat(side){
   const cfg=FAMILY_SIDES[side]; const body=$(cfg.body); if(!body) return;
   const tip=body.querySelector('.chat-tip');
@@ -1509,8 +1536,10 @@ function renderFamilyChat(side){
     const row=document.createElement('div');
     row.className='fam-chat-row '+(mine?'mine':'theirs');
     let inner;
-    if(m.type==='photo'&&m.image){
+    if(m.type==='photo'&&m.image&&/^(data:image\/|https?:\/\/)/.test(String(m.image))){
       inner=`<img class="fam-photo" src="${m.image}" alt="家人发的照片" data-zoom="1">`;
+    }else if(m.type==='photo'){
+      inner=`<div class="fam-bubble">📷 ${m.from==='family'?'子女':S.call}发来的照片${m.imagePath?'（已存云端）':''}</div>`;
     }else if(m.type==='voice'){
       inner=`<button class="fam-voice" data-voice="${esc(m.text||'')}" title="点一下听">🎤 ${esc(m.text||'语音')}</button>`;
     }else{
@@ -1958,7 +1987,7 @@ function gateReset(){
         ['memory','reminders','activity','sosContact','fontLevel','volume','call','babyName','firstDay','totalChat','totalPhoto','totalGame'].forEach(k=>{
           if(remote[k]!==undefined) S[k]=remote[k];
         });
-        if(Array.isArray(remote.familyChat)&&!remote.familyChat.some(m=>m.image==='[照片]')) S.familyChat=remote.familyChat;
+        if(Array.isArray(remote.familyChat)) S.familyChat=CloudSync.mergeFamilyChat(remote.familyChat,S.familyChat||[]);
         save(); renderHome();
         console.log('[sync] 已加载云端家庭数据');
       }else{
@@ -1970,6 +1999,10 @@ function gateReset(){
   // 这里绝不再 toggle 门禁：SDK 的空壳 session 会导致误判为已登录、把门禁关掉。
   updateCloudAccountUI();
 })();
+
+/* v60：家人消息互通——App 开着时也持续接收小程序消息 */
+setInterval(function(){ if(document.visibilityState==='visible') refreshFamilyFromCloud(true); },8000);
+document.addEventListener('visibilitychange',function(){ if(!document.hidden) refreshFamilyFromCloud(true); });
 
 /* ===== v19：真机 WebView 触摸滚动接管 =====
    老 Android WebView 对 overflow:auto + flex 的原生触摸滚动支持不稳
