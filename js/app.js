@@ -1471,6 +1471,10 @@ function sendFamilyMessage(from,payload){
   S.activity.unshift({t:famNow(),k:'chat'});
   if(S.activity.length>30) S.activity=S.activity.slice(0,30);
   save();
+  // v62：消息立即通过匿名 RPC 上云，不依赖登录 token（token 过期时 save 的整包 upsert 会失败）
+  if(window.CloudSync&&CloudSync.pushChatMsg){
+    CloudSync.pushChatMsg(msg).then(ok=>{ if(ok) console.log('[family] 消息已上云',msg.id); });
+  }
   renderFamilyChat(from); updateFamilyBadge(); renderFamilyHome();
   return msg;
 }
@@ -1500,7 +1504,8 @@ function updateFamilyBadge(){
    之前只在启动和登录时拉一次，小程序在 APK 开着时发的消息永远进不来。 */
 let familyRefreshing=false, lastFamilyPull=0;
 async function refreshFamilyFromCloud(quiet){
-  if(!(window.CloudSync&&CloudSync.isLoggedIn())||familyRefreshing) return;
+  // v62：消息拉取走匿名 RPC，不再要求登录态（token 过期会让老逻辑直接 return）
+  if(!window.CloudSync||familyRefreshing) return;
   const now=Date.now(); if(now-lastFamilyPull<2500) return;
   familyRefreshing=true; lastFamilyPull=now;
   try{

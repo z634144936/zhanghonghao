@@ -130,14 +130,38 @@ async function pushNow(S){
   }finally{ pushing=false; }
 }
 
-/* 拉取云端状态，返回精简对象或 null */
-async function pull(){
-  if(!await ensureReady()) return null;
+/* v62：单条消息追加到云端（匿名 RPC，不依赖登录 token）。
+   发送走这条路径，即使 accessToken 过期也能把 elder 消息送上云。 */
+async function pushChatMsg(msg){
+  if(!(global.CloudNSW&&CloudNSW.chatAppend)) return false;
   try{
-    pulling=true;
-    const data=await CloudNSW.loadFamily(FAMILY_CODE);
-    return data&&typeof data==='object'?data:null;
-  }finally{ pulling=false; }
+    await CloudNSW.chatAppend(FAMILY_CODE,msg);
+    return true;
+  }catch(e){ console.warn('[sync] 消息上云失败',e&&e.message||e); return false; }
+}
+
+/* v62：从匿名 RPC 拉取云端 familyChat（不依赖登录 token）。 */
+async function pullChat(){
+  if(!(global.CloudNSW&&CloudNSW.chatLoad)) return null;
+  try{
+    const arr=await CloudNSW.chatLoad(FAMILY_CODE);
+    return Array.isArray(arr)?arr:null;
+  }catch(e){ console.warn('[sync] 消息拉取失败',e&&e.message||e); return null; }
+}
+
+/* 拉取云端状态，返回精简对象或 null。
+   v62：即使登录态失效，也用匿名 RPC 补齐 familyChat，保证家人消息永不掉线。 */
+async function pull(){
+  let data=null;
+  try{
+    if(await ensureReady()) data=await CloudNSW.loadFamily(FAMILY_CODE);
+  }catch(e){ console.warn('[sync] loadFamily',e&&e.message||e); }
+  const chat=await pullChat();
+  if(Array.isArray(chat)){
+    if(!data||typeof data!=='object') data={};
+    data.familyChat=mergeFamilyChat(chat,data.familyChat||[]);
+  }
+  return data&&typeof data==='object'?data:null;
 }
 
 /* 退出登录 */
@@ -182,5 +206,5 @@ async function importBindCode(code){
   return loggedIn;
 }
 
-global.CloudSync={init,isLoggedIn,getUser,getFamilyCode,sendCode,verifyCode,schedulePush,pushNow,pull,signOut,slim,mergeFamilyChat,FAMILY_CODE,exportBindCode,importBindCode,SESSION_KEY};
+global.CloudSync={init,isLoggedIn,getUser,getFamilyCode,sendCode,verifyCode,schedulePush,pushNow,pull,pushChatMsg,pullChat,signOut,slim,mergeFamilyChat,FAMILY_CODE,exportBindCode,importBindCode,SESSION_KEY};
 })(window);

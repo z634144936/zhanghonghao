@@ -486,6 +486,27 @@ async function bindRedeem(code){
   return r||null;
 }
 
+/* v62：家庭消息走匿名 RPC —— 不依赖会过期的登录 token。
+   实测根因：老人端登录后 accessToken 过期、refresh 失效(invalid_grant)，
+   导致 SDK 的 database.from(ns_family) 读写全部 401，消息一条都上不去。
+   家庭码绑定 ns_bind_* 用的匿名 RPC 一直可用；这里同样用匿名 RPC 收发 familyChat。
+   服务端函数(ns_chat_load/ns_chat_append)为 SECURITY DEFINER，按 family_code 操作单行。 */
+async function chatLoad(code){
+  var r=await _rpcRaw('ns_chat_load',{p_code:String(code||'nuan-family')});
+  if(r&&r.error) throw (r.error instanceof Error?r.error:new Error(r.error.message||'读取消息失败'));
+  // RPC 返回数组；部分网关会包一层 {data:[...]}
+  if(Array.isArray(r)) return r;
+  if(r&&Array.isArray(r.data)) return r.data;
+  return [];
+}
+async function chatAppend(code,msg){
+  var r=await _rpcRaw('ns_chat_append',{p_code:String(code||'nuan-family'),p_msg:msg});
+  if(r&&r.error) throw (r.error instanceof Error?r.error:new Error(r.error.message||'发送消息失败'));
+  if(Array.isArray(r)) return r;
+  if(r&&Array.isArray(r.data)) return r.data;
+  return [];
+}
+
 /* v16：后台预热——用极简请求提前完成 DNS/TLS/CORS预检/模型加载，
    让老人第一条聊天不再等冷启动。失败静默，不影响任何功能。 */
 function warmup(){
@@ -494,7 +515,7 @@ function warmup(){
       .catch(()=>null);
   }catch(e){ return Promise.resolve(null); }
 }
-global.CloudNSW={init,getSession,sendCode,verifyCode,signOut,loadFamily,saveFamily,chat,greeting,nowWeather,rainAlert,guard,parseJSON,PUB,bindCreate,bindRedeem,
+global.CloudNSW={init,getSession,sendCode,verifyCode,signOut,loadFamily,saveFamily,chat,greeting,nowWeather,rainAlert,guard,parseJSON,PUB,bindCreate,bindRedeem,chatLoad,chatAppend,
   getSavedSession,ensureAccessToken,llmStreamXHR,warmup,
   tools:{toolClock,toolLunar,fetchWeather,buildToolContext}};
 })(window);
