@@ -111,6 +111,7 @@ function showScreen(id){
   if(id==='el-memory') renderMemory();
   if(id==='el-chat') scrollChat();
   if(id==='el-m3-levels'){ renderM3Levels(); }
+  if(id==='el-gm-levels'){ renderGMLevels(); }
   if(id==='el-match3'){ if(!window.M3) m3New(); }
   if(id!=='el-goldminer' && window.GM) GM.stop();
   if(id==='el-goldminer') GM.start();
@@ -1123,6 +1124,13 @@ function renderM3Levels(){
 }
 // 兼容旧调用：无引擎时的极简兜底（正常不会触发）
 function m3New(){ if(window.M3){ showScreen('el-m3-levels'); return; } }
+/* v64 黄金矿工：选关页渲染（引擎负责生成关卡按钮与存档读取） */
+function renderGMLevels(){
+  if(!window.GM){ toast('游戏加载中，稍等一下'); return; }
+  GM.renderLevels($('#gm-levels-container'));
+  const sv=GM.getSave();
+  const p=$('#gm-progress'); if(p) p.textContent=sv.unlocked+' / '+sv.maxLevel;
+}
 function bumpGame(){ S.totalGame=(S.totalGame||0)+1; S.dayGame=(S.dayGame||0)+1; save(); }
 function m3GameWin(level,stars,score,moves){
   setExpression('clap',4000);
@@ -1164,6 +1172,7 @@ if(window.GM){
   GM.onCheer=msg=>{ const el=$('#gm-cheer'); if(el) el.textContent=msg; };
   GM.onScore=()=>{};
   GM.onTime=()=>{};
+  GM.onSelectLevel=lv=>{ showScreen('el-goldminer'); GM.start(lv); };
   GM.onWin=(level,score)=>{
     resetDay(); bumpGame(); addGrow(10,2,'黄金矿工通关'); setExpression('clap',3000);
     let advanced=false; // v46：防重复——手动点了就不自动跳
@@ -1172,6 +1181,7 @@ if(window.GM){
       modal({icon:'🏆',title:`${S.call}真棒！`,text:`第 ${level} 关挖到 ${score} 分，达成目标啦！皓皓又懂事一点～\n马上进入下一关…`,buttons:[
         {label:'下一关',cls:'btn-primary',action:()=>{ advanced=true; next(); }},
         {label:'再挖一次',cls:'btn-ghost',action:()=>{ advanced=true; GM.start(level); }},
+        {label:'选关',cls:'btn-ghost',action:()=>{ advanced=true; showScreen('el-gm-levels'); }},
         {label:'返回大厅',cls:'btn-ghost',action:()=>{ advanced=true; showScreen('el-games'); }}
       ]});
       // v46：通关后 2.8 秒自动进入下一关（老人不用点按钮）
@@ -1182,6 +1192,7 @@ if(window.GM){
     bumpGame(); addGrow(1,0,'玩了一局黄金矿工');
     setTimeout(()=>modal({icon:'💪',title:'差一点点',text:`挖到 ${score} 分，目标是 ${target}。${S.call}再试一次，多抓金子和钻石～`,buttons:[
       {label:'再挖一次',cls:'btn-primary',action:()=>GM.start(level)},
+      {label:'选关',cls:'btn-ghost',action:()=>showScreen('el-gm-levels')},
       {label:'返回大厅',cls:'btn-ghost',action:()=>showScreen('el-games')}
     ]}),350);
   };
@@ -2023,7 +2034,8 @@ document.addEventListener('visibilitychange',function(){ if(!document.hidden) re
   // v65：回忆墙/设置/记忆/帮助/提醒这几页是"screen 自身即滚动容器"，
   // 老 WebView 对 overflow:auto 的原生触摸滚动不稳，一并纳入 JS 接管兜底。
   var TARGETS=['#chat-body','#family-chat-body','#fam-chat-body',
-               '#el-house','#el-settings','#el-memory','#el-help','#el-remind'];
+               '#el-house','#el-settings','#el-memory','#el-help','#el-remind',
+               '#el-m3-levels .m3-levels-body','#el-gm-levels .m3-levels-body'];
   function closestScreen(el){
     while(el && el!==document.body){
       if(el.classList && el.classList.contains('screen')) return el;
