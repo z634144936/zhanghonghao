@@ -2020,7 +2020,10 @@ document.addEventListener('visibilitychange',function(){ if(!document.hidden) re
    事件只绑在消息内容区，不碰输入栏按钮；用 passive:false 才能 preventDefault
    抑制原生回弹，JS 与原生不会双滚。 */
 (function(){
-  var TARGETS=['#chat-body','#family-chat-body','#fam-chat-body'];
+  // v65：回忆墙/设置/记忆/帮助/提醒这几页是"screen 自身即滚动容器"，
+  // 老 WebView 对 overflow:auto 的原生触摸滚动不稳，一并纳入 JS 接管兜底。
+  var TARGETS=['#chat-body','#family-chat-body','#fam-chat-body',
+               '#el-house','#el-settings','#el-memory','#el-help','#el-remind'];
   function closestScreen(el){
     while(el && el!==document.body){
       if(el.classList && el.classList.contains('screen')) return el;
