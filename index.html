@@ -87,12 +87,16 @@ body.native-full #el-gm-levels{
   overflow-y:auto!important;-webkit-overflow-scrolling:touch!important;
   overscroll-behavior:contain!important;
 }
-/* v64：选关页内容区也能滚（外部 style.css 在真机可能被强缓存） */
+/* v64：选关页内容区也能滚（外部 style.css 在真机可能被强缓存）
+   v65：显式 touch-action:pan-y 放开原生竖向滑动，不要 JS 接管(timeout:none 会锁死长列表) */
 body.native-full #el-m3-levels .m3-levels-body,
 body.native-full #el-gm-levels .m3-levels-body{
-  height:100%!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch!important;
-  overscroll-behavior:contain!important;
+  height:100%!important;overflow-y:auto!important;overflow-x:hidden!important;
+  -webkit-overflow-scrolling:touch!important;overscroll-behavior:contain!important;
+  touch-action:pan-y!important;
 }
+body.native-full #el-m3-levels .m3-levels-body *,
+body.native-full #el-gm-levels .m3-levels-body *{touch-action:pan-y!important}
 /* v46：两个游戏铺满整屏，消除上下大片留白（真机强缓存外部CSS，这里内联强制生效）。 */
 body.native-full #el-match3,body.native-full #el-goldminer{display:flex!important;flex-direction:column!important;overflow:hidden!important}
 body.native-full #el-match3 .game-play,body.native-full #el-goldminer .game-play{flex:1 1 auto!important;min-height:0!important;height:auto!important;box-sizing:border-box!important;gap:8px!important;padding:10px 12px 12px!important}
@@ -770,7 +774,7 @@ body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-too
         <button class="btn btn-ghost btn-huge" id="lg-code" onclick="window.__GATE__&&window.__GATE__.dispatch('lg-code')">孩子已登录？用家庭码连接</button>
       </div>
       <div class="lg-hint" id="lg-hint"></div>
-      <div class="lg-build" id="lg-build">版本 v64 · 2026-12-17</div>
+      <div class="lg-build" id="lg-build">版本 v65 · 2026-12-18</div>
     </div>
   </div>
 
@@ -779,7 +783,7 @@ body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-too
     <div class="modal-card" id="modal-card"></div>
   </div>
   <div class="toast" id="toast"></div>
-  <div class="ver-watermark">v64 · 12-17</div>
+  <div class="ver-watermark">v65 · 12-18</div>
 </div>
 
 <!-- v11 门禁：HTML 内联，零外部依赖 -->
@@ -795,7 +799,7 @@ body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-too
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v64 · 2026-12-17 · 黄金矿工新增20关选关页与进度自动保存，退出再进接着玩';
+var BUILD='v65 · 2026-12-18 · 修复消消乐选关页无法上下滑动；通关放烟花动画';
 // v56：所有版本号水印统一从 BUILD 自动派生，杜绝"启动页新版本/主界面旧版本"打架
 try{
   var _b=BUILD.split(' · '), _short=_b[0]+' · '+(_b[1]||'').slice(5); // v56 · 12-14
@@ -998,6 +1002,7 @@ ${l.stack}`)}else c=(_o$stack=o===null||o===void 0?void 0:o.stack)!==null&&_o$st
 <script src="js/viseme-map.js?v=98"></script>
 <script src="js/viseme.js?v=98"></script>
 <script src="js/game-audio.js?v=98"></script>
+<script src="js/fireworks-v65.js?v=98"></script>
 <script src="js/match3-v59.js?v=98"></script>
 <script src="js/goldminer-v64.js?v=98"></script>
 <script src="js/app.js?v=98"></script>

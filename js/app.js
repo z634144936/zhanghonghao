@@ -1134,6 +1134,7 @@ function renderGMLevels(){
 function bumpGame(){ S.totalGame=(S.totalGame||0)+1; S.dayGame=(S.dayGame||0)+1; save(); }
 function m3GameWin(level,stars,score,moves){
   setExpression('clap',4000);
+  try{ if(window.Fireworks) window.Fireworks.celebrate(); }catch(e){} // v65 通关烟花
   resetDay();
   bumpGame();
   if(S.dayGame<=10){ addGrow(5,1,'消消乐第'+level+'关'); save(); }
@@ -1175,6 +1176,7 @@ if(window.GM){
   GM.onSelectLevel=lv=>{ showScreen('el-goldminer'); GM.start(lv); };
   GM.onWin=(level,score)=>{
     resetDay(); bumpGame(); addGrow(10,2,'黄金矿工通关'); setExpression('clap',3000);
+    try{ if(window.Fireworks) window.Fireworks.celebrate(); }catch(e){} // v65 通关烟花
     let advanced=false; // v46：防重复——手动点了就不自动跳
     const next=()=>GM.start(level+1);
     setTimeout(()=>{
@@ -2033,9 +2035,11 @@ document.addEventListener('visibilitychange',function(){ if(!document.hidden) re
 (function(){
   // v65：回忆墙/设置/记忆/帮助/提醒这几页是"screen 自身即滚动容器"，
   // 老 WebView 对 overflow:auto 的原生触摸滚动不稳，一并纳入 JS 接管兜底。
+  /* v65：选关页（500/20关）的超长列表改回系统原生滚动——
+     曾经把 .m3-levels-body 纳入 JS 触摸接管，接管会设 touch-action:none 禁用原生滚动，
+     在几百个按钮的长列表里 JS 手动滚失效、真机手指滑不动。这里移除，交给原生 overflow 滚动。 */
   var TARGETS=['#chat-body','#family-chat-body','#fam-chat-body',
-               '#el-house','#el-settings','#el-memory','#el-help','#el-remind',
-               '#el-m3-levels .m3-levels-body','#el-gm-levels .m3-levels-body'];
+               '#el-house','#el-settings','#el-memory','#el-help','#el-remind'];
   function closestScreen(el){
     while(el && el!==document.body){
       if(el.classList && el.classList.contains('screen')) return el;
