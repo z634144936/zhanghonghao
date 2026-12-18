@@ -151,6 +151,7 @@ def main():
     with open(p, 'w', encoding='utf-8') as f:
         f.write(s)
     print('Manifest patched')
+
     # v38：WebAPI 版不再注入 SparkChain AAR；只用 Android 原生 HTTPS/WebSocket + INTERNET 权限。
     # 这样 APK 更小，也不会再卡在 SDK 的初始化/回调时序上。
 
