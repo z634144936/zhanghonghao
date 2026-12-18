@@ -45,6 +45,12 @@ def main():
         f.write(tpl)
     print('plugin copied:', dst)
 
+    # v72：带真实进度+超时+可取消的 OTA 下载插件（Capgo 5.5.1 把进度事件吞了，且下载无超时）
+    odst = 'android/app/src/main/java/com/nuansunwa/plugin/OtaDownloader.java'
+    with open(odst, 'w', encoding='utf-8') as f:
+        f.write(open('scripts/native/OtaDownloader.java', encoding='utf-8').read())
+    print('plugin copied:', odst)
+
     # v68：独立图片保存插件（家人消息照片存到手机相册）
     # 与 NativeVoice 同包，复用上面的 dst 目录，避免包路径写死出错
     ps_src = 'scripts/native/PhotoSaver.java'
@@ -77,6 +83,7 @@ def main():
         'import android.webkit.WebView;\n' +
         'import com.nuansunwa.plugin.NativeVoice;\n' +
         'import com.nuansunwa.plugin.PhotoSaver;\n' +
+        'import com.nuansunwa.plugin.OtaDownloader;\n' +
         'import ee.forgr.capacitor_updater.CapacitorUpdaterPlugin;\n\n' +
         'public class MainActivity extends BridgeActivity {\n' +
         '    private static final int MIC_PERM_REQ = 2007;\n' +
@@ -84,6 +91,7 @@ def main():
         '    public void onCreate(Bundle savedInstanceState) {\n' +
         '        registerPlugin(NativeVoice.class);\n' +
         '        registerPlugin(PhotoSaver.class);\n' +
+        '        registerPlugin(OtaDownloader.class);\n' +
         '        registerPlugin(CapacitorUpdaterPlugin.class);\n' +
         '        super.onCreate(savedInstanceState);\n' +
         '        try {\n' +
