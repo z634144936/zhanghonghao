@@ -800,7 +800,7 @@ body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-too
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v72 · 2026-12-18 · 在线更新显示真实下载进度+超时换线路';
+var BUILD='v73 · 2026-12-18 · 修复真机新增提醒点不了（独立模块）';
 // v56：所有版本号水印统一从 BUILD 自动派生，杜绝"启动页新版本/主界面旧版本"打架
 try{
   var _b=BUILD.split(' · '), _short=_b[0]+' · '+(_b[1]||'').slice(5); // v56 · 12-14
@@ -1014,6 +1014,8 @@ ${l.stack}`)}else c=(_o$stack=o===null||o===void 0?void 0:o.stack)!==null&&_o$st
 <script src="js/photo-viewer-v68.js?v=101"></script>
 <!-- v71：聊天开场白称谓跟随设置页的人物设定（自包含，独立于 app.js） -->
 <script src="js/name-sync-v71.js?v=104"></script>
+<!-- v73：新增提醒独立自包含模块（真机上 app.js 靠后绑定易丢失，点新增没反应），必须先于 app.js 加载 -->
+<script src="js/remind-add-v73.js?v=106"></script>
 <script src="js/app.js?v=101"></script>
 <script>
 /* ===== v58 障碍格样式守卫（终极兜底，专治真机WebView强缓存）：
