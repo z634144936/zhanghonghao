@@ -800,7 +800,7 @@ body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-too
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v68 · 2026-12-18 · 家人照片点开放大+保存到手机相册';
+var BUILD='v69 · 2026-12-18 · 修复SOS求助弹窗+在线更新下载失败';
 // v56：所有版本号水印统一从 BUILD 自动派生，杜绝"启动页新版本/主界面旧版本"打架
 try{
   var _b=BUILD.split(' · '), _short=_b[0]+' · '+(_b[1]||'').slice(5); // v56 · 12-14
@@ -1006,10 +1006,11 @@ ${l.stack}`)}else c=(_o$stack=o===null||o===void 0?void 0:o.stack)!==null&&_o$st
 <script src="js/fireworks-v65.js?v=101"></script>
 <script src="js/match3-v59.js?v=101"></script>
 <script src="js/goldminer-v64.js?v=101"></script>
-<!-- v66：一键求助独立自包含模块，必须先于 app.js 加载 -->
-<script src="js/sos-v66.js?v=101"></script>
+<!-- v69：一键求助独立自包含模块（修复"只弹输入框"），必须先于 app.js 加载 -->
+<script src="js/sos-v69.js?v=102"></script>
 <script src="js/ota-base.js?v=101"></script>
-<script src="js/ota-v67.js?v=101"></script>
+<!-- v69：在线更新（修复"网络好却下载失败"，多源降级+明确报错），必须先于 app.js 加载 -->
+<script src="js/ota-v69.js?v=102"></script>
 <script src="js/photo-viewer-v68.js?v=101"></script>
 <script src="js/app.js?v=101"></script>
 <script>

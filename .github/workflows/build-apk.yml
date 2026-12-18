@@ -56,9 +56,12 @@ jobs:
       - name: 重命名 APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk nuansunwa.apk
 
-      # v67：在线更新（OTA）——把前端资源打包成 zip 作为 Release asset，
-      # 并把版本清单提交到仓库 ota/version.json（App 通过 raw 直链读取，带 CORS）。
-      # 版本号用 1.<run_number>.0，单调递增且大于内置 1.0.0。
+      # v69：在线更新（OTA）——修复「网络好却下载失败」。
+      # 根因：v67 的 zip 走 releases/latest/download，会 302 跳到 release-assets.githubusercontent.com
+      #       （GitHub CDN 域名），国内直连常失败；而 version.json 走 raw 直链是通的。
+      # 对策：把 zip 也提交进仓库 ota/ 目录，下载改走 raw 直链（同域，已实测可达），
+      #       release asset 仅作备用源。version.json 同时写 url(旧版单源兼容) 与 urls(新版多源降级)。
+      # 版本号用 1.<run_number>.0，单调递增且大于内置基线。
       - name: 打包 Web 更新包并生成版本清单
         env:
           RUN_NUM: ${{ github.run_number }}
@@ -66,9 +69,11 @@ jobs:
         run: |
           VER="1.${RUN_NUM}.0"
           cd www && zip -qr ../nuansunwa-web.zip . && cd ..
-          ZIP_URL="https://github.com/${GITHUB_REPO}/releases/latest/download/nuansunwa-web.zip"
           mkdir -p ota
-          printf '{"version":"%s","url":"%s","message":"在线更新 %s"}\n' "$VER" "$ZIP_URL" "$VER" > ota/version.json
+          cp nuansunwa-web.zip ota/nuansunwa-web.zip
+          RAW_URL="https://raw.githubusercontent.com/${GITHUB_REPO}/main/ota/nuansunwa-web.zip"
+          REL_URL="https://github.com/${GITHUB_REPO}/releases/latest/download/nuansunwa-web.zip"
+          printf '{"version":"%s","urls":["%s","%s"],"url":"%s","message":"在线更新 %s"}\n' "$VER" "$RAW_URL" "$REL_URL" "$RAW_URL" "$VER" > ota/version.json
           echo "OTA version: $VER"
           cat ota/version.json
 
@@ -88,16 +93,16 @@ jobs:
           prerelease: false
           make_latest: true
 
-      # 把版本清单提交回仓库，App 通过 raw 直链读取（GITHUB_TOKEN 的 push 不会再触发本 workflow）
-      - name: 提交版本清单到仓库
+      # 把版本清单 + 更新包提交回仓库，App 通过 raw 直链读取下载（GITHUB_TOKEN 的 push 不会再触发本 workflow）
+      - name: 提交版本清单与更新包到仓库
         run: |
           git config user.name "nuansunwa-bot"
           git config user.email "bot@local.dev"
-          git add ota/version.json
+          git add -f ota/version.json ota/nuansunwa-web.zip
           if git diff --cached --quiet; then
-            echo "版本清单无变化，跳过提交"
+            echo "OTA 文件无变化，跳过提交"
           else
-            git commit -m "chore: 更新 OTA 版本清单 [skip ci]"
+            git commit -m "chore: 更新 OTA 版本清单与更新包 [skip ci]"
             git push origin HEAD:${{ github.ref_name }}
           fi
 
