@@ -50,6 +50,22 @@ jobs:
       - name: 重命名 APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk nuansunwa.apk
 
+      # v67：在线更新（OTA）——把前端资源打包成 zip 作为 Release asset，
+      # 并把版本清单提交到仓库 ota/version.json（App 通过 raw 直链读取，带 CORS）。
+      # 版本号用 1.<run_number>.0，单调递增且大于内置 1.0.0。
+      - name: 打包 Web 更新包并生成版本清单
+        env:
+          RUN_NUM: ${{ github.run_number }}
+          GITHUB_REPO: z634144936/zhanghonghao
+        run: |
+          cd www && zip -qr ../nuansunwa-web.zip . && cd ..
+          VER="1.${RUN_NUM}.0"
+          ZIP_URL="https://github.com/${GITHUB_REPO}/releases/latest/download/nuansunwa-web.zip"
+          mkdir -p ota
+          printf '{"version":"%s","url":"%s","message":"在线更新 %s"}\n' "$VER" "$ZIP_URL" "$VER" > ota/version.json
+          echo "OTA version: $VER"
+          cat ota/version.json
+
       # artifact 需要登录才能下；Release 资产是公开直链，任何设备都能直接下载安装
       - name: 发布到 Release（公开直链）
         uses: softprops/action-gh-release@v2
@@ -58,10 +74,26 @@ jobs:
           name: 暖孙娃 APK #${{ github.run_number }}
           body: |
             自动构建产物，提交 ${{ github.sha }}
-            直链：https://github.com/z634144936/zhanghonghao/releases/latest/download/nuansunwa.apk
-          files: nuansunwa.apk
+            APK 直链：https://github.com/z634144936/zhanghonghao/releases/latest/download/nuansunwa.apk
+            在线更新包：https://github.com/z634144936/zhanghonghao/releases/latest/download/nuansunwa-web.zip
+          files: |
+            nuansunwa.apk
+            nuansunwa-web.zip
           prerelease: false
           make_latest: true
+
+      # 把版本清单提交回仓库，App 通过 raw 直链读取（GITHUB_TOKEN 的 push 不会再触发本 workflow）
+      - name: 提交版本清单到仓库
+        run: |
+          git config user.name "nuansunwa-bot"
+          git config user.email "bot@local.dev"
+          git add ota/version.json
+          if git diff --cached --quiet; then
+            echo "版本清单无变化，跳过提交"
+          else
+            git commit -m "chore: 更新 OTA 版本清单 [skip ci]"
+            git push origin HEAD:${{ github.ref_name }}
+          fi
 
       - name: 上传 APK 附件
         uses: actions/upload-artifact@v4

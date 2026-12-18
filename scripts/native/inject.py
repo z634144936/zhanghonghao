@@ -65,12 +65,14 @@ def main():
         'import com.getcapacitor.BridgeActivity;\n' +
         'import com.getcapacitor.Bridge;\n' +
         'import android.webkit.WebView;\n' +
-        'import com.nuansunwa.plugin.NativeVoice;\n\n' +
+        'import com.nuansunwa.plugin.NativeVoice;\n' +
+        'import ee.forgr.capacitor_updater.CapacitorUpdaterPlugin;\n\n' +
         'public class MainActivity extends BridgeActivity {\n' +
         '    private static final int MIC_PERM_REQ = 2007;\n' +
         '    @Override\n' +
         '    public void onCreate(Bundle savedInstanceState) {\n' +
         '        registerPlugin(NativeVoice.class);\n' +
+        '        registerPlugin(CapacitorUpdaterPlugin.class);\n' +
         '        super.onCreate(savedInstanceState);\n' +
         '        try {\n' +
         '            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)\n' +

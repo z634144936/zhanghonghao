@@ -15,7 +15,8 @@
     "@capacitor/geolocation": "^5.0.7",
     "@capacitor/local-notifications": "^5.0.7",
     "@capacitor/browser": "^5.1.1",
-    "@capacitor/preferences": "^5.0.7"
+    "@capacitor/preferences": "^5.0.7",
+    "@capgo/capacitor-updater": "5.54.12"
   },
   "devDependencies": {
     "@capacitor/cli": "^5.7.8",

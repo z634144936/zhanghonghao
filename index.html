@@ -619,6 +619,7 @@ body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-too
           <div class="set-item"><span>🔊 音量</span><input type="range" id="volume-range" min="0" max="100" value="70"></div>
           <div class="set-item"><span>👨‍👩‍👧 子女看简报</span><label class="switch-row"><input type="checkbox" id="sync-toggle" checked><span class="switch"></span></label></div>
           <div class="set-item"><span>☔ 下雨提前提醒</span><label class="switch-row"><input type="checkbox" id="weather-alert-toggle" checked><span class="switch"></span></label></div>
+          <button class="set-item" id="ota-check-btn"><span>⬆️ 检查更新</span><b id="ota-check-val">当前 v67 ›</b></button>
           <button class="set-item" data-go="el-help"><span>❓ 帮助中心</span><b>›</b></button>
           <button class="set-item danger" id="logout-btn"><span>退出登录</span></button>
         </div>
@@ -774,7 +775,7 @@ body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-too
         <button class="btn btn-ghost btn-huge" id="lg-code" onclick="window.__GATE__&&window.__GATE__.dispatch('lg-code')">孩子已登录？用家庭码连接</button>
       </div>
       <div class="lg-hint" id="lg-hint"></div>
-      <div class="lg-build" id="lg-build">版本 v66 · 2026-12-18</div>
+      <div class="lg-build" id="lg-build">版本 v67 · 2026-12-18</div>
     </div>
   </div>
 
@@ -783,7 +784,7 @@ body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-too
     <div class="modal-card" id="modal-card"></div>
   </div>
   <div class="toast" id="toast"></div>
-  <div class="ver-watermark">v66 · 12-18</div>
+  <div class="ver-watermark">v67 · 12-18</div>
 </div>
 
 <!-- v11 门禁：HTML 内联，零外部依赖 -->
@@ -799,7 +800,7 @@ body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-too
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v66 · 2026-12-18 · 一键求助彻底修复：独立模块+真机原生拨号';
+var BUILD='v67 · 2026-12-18 · 新增在线更新：前端功能免重装，打开自动升级';
 // v56：所有版本号水印统一从 BUILD 自动派生，杜绝"启动页新版本/主界面旧版本"打架
 try{
   var _b=BUILD.split(' · '), _short=_b[0]+' · '+(_b[1]||'').slice(5); // v56 · 12-14
@@ -1007,6 +1008,7 @@ ${l.stack}`)}else c=(_o$stack=o===null||o===void 0?void 0:o.stack)!==null&&_o$st
 <script src="js/goldminer-v64.js?v=99"></script>
 <!-- v66：一键求助独立自包含模块，必须先于 app.js 加载 -->
 <script src="js/sos-v66.js?v=99"></script>
+<script src="js/ota-v67.js?v=100"></script>
 <script src="js/app.js?v=99"></script>
 <script>
 /* ===== v58 障碍格样式守卫（终极兜底，专治真机WebView强缓存）：

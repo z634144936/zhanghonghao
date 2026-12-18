@@ -4,12 +4,18 @@
   "webDir": "www",
   "server": {
     "androidScheme": "https",
-    "allowNavigation": ["nuansunwa.app.workbuddy.host", "*.workbuddy.host", "*.workbuddy.cn"]
+    "allowNavigation": ["nuansunwa.app.workbuddy.host", "*.workbuddy.host", "*.workbuddy.cn", "github.com", "*.github.com", "*.githubusercontent.com", "raw.githubusercontent.com"]
   },
   "plugins": {
     "LocalNotifications": {
       "smallIcon": "ic_stat_notify",
       "iconColor": "#F08A3C"
+    },
+    "CapacitorUpdater": {
+      "autoUpdate": false,
+      "statsUrl": "",
+      "appReadyTimeout": 30000,
+      "httpsOnly": true
     }
   },
   "android": {
