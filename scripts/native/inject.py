@@ -45,6 +45,16 @@ def main():
         f.write(tpl)
     print('plugin copied:', dst)
 
+    # v68：独立图片保存插件（家人消息照片存到手机相册）
+    # 与 NativeVoice 同包，复用上面的 dst 目录，避免包路径写死出错
+    ps_src = 'scripts/native/PhotoSaver.java'
+    if os.path.exists(ps_src):
+        ps_dst = os.path.join(os.path.dirname(dst), 'PhotoSaver.java')
+        os.makedirs(os.path.dirname(ps_dst), exist_ok=True)
+        with open(ps_dst, 'w', encoding='utf-8') as f:
+            f.write(open(ps_src, encoding='utf-8').read())
+        print('plugin copied:', ps_dst)
+
     # 2) 生成 MainActivity（Capacitor 5：registerPlugin 必须在 super.onCreate 之前）
     main = 'android/app/src/main/java/%s/MainActivity.java' % pkg_path
     java_root = 'android/app/src/main/java'
@@ -66,12 +76,14 @@ def main():
         'import com.getcapacitor.Bridge;\n' +
         'import android.webkit.WebView;\n' +
         'import com.nuansunwa.plugin.NativeVoice;\n' +
+        'import com.nuansunwa.plugin.PhotoSaver;\n' +
         'import ee.forgr.capacitor_updater.CapacitorUpdaterPlugin;\n\n' +
         'public class MainActivity extends BridgeActivity {\n' +
         '    private static final int MIC_PERM_REQ = 2007;\n' +
         '    @Override\n' +
         '    public void onCreate(Bundle savedInstanceState) {\n' +
         '        registerPlugin(NativeVoice.class);\n' +
+        '        registerPlugin(PhotoSaver.class);\n' +
         '        registerPlugin(CapacitorUpdaterPlugin.class);\n' +
         '        super.onCreate(savedInstanceState);\n' +
         '        try {\n' +
