@@ -52,7 +52,8 @@
     return 0;
   }
 
-  function getLocalVersion() { try { return localStorage.getItem(LS_KEY) || '1.0.0'; } catch (e) { return '1.0.0'; } }
+  function baseVersion() { return (global.__OTA_BASE__ || '1.0.0'); }
+  function getLocalVersion() { try { return localStorage.getItem(LS_KEY) || baseVersion(); } catch (e) { return baseVersion(); } }
   function setLocalVersion(v) { try { localStorage.setItem(LS_KEY, v); } catch (e) {} }
 
   /* 读版本清单（fetch，有 CORS）。返回 {hasUpdate, version, url, message} */

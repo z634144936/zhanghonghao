@@ -30,7 +30,13 @@ jobs:
         run: npm ci
 
       - name: 生成 www 目录
-        run: npm run build:www
+        env:
+          RUN_NUM: ${{ github.run_number }}
+        run: |
+          npm run build:www
+          # v67：写入与本次发布一致的 OTA 基线版本（在 cap sync 之前，确保进 APK）
+          printf "window.__OTA_BASE__ = '1.${RUN_NUM}.0';\n" > www/js/ota-base.js
+          cat www/js/ota-base.js
 
       # 仓库不含 android/（已 gitignore），这里首次生成原生工程
       - name: 添加 Android 平台
@@ -58,8 +64,8 @@ jobs:
           RUN_NUM: ${{ github.run_number }}
           GITHUB_REPO: z634144936/zhanghonghao
         run: |
-          cd www && zip -qr ../nuansunwa-web.zip . && cd ..
           VER="1.${RUN_NUM}.0"
+          cd www && zip -qr ../nuansunwa-web.zip . && cd ..
           ZIP_URL="https://github.com/${GITHUB_REPO}/releases/latest/download/nuansunwa-web.zip"
           mkdir -p ota
           printf '{"version":"%s","url":"%s","message":"在线更新 %s"}\n' "$VER" "$ZIP_URL" "$VER" > ota/version.json
