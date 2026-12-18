@@ -384,7 +384,7 @@ body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-too
         <div class="chat-body" id="chat-body">
           <button class="chat-cloud-tip hidden" id="chat-cloud-tip">☁️ 登录后皓皓会变聪明，能联网聊天、记事儿 · 点这里 ›</button>
           <div class="chat-tip">按住橙色话筒说话，说完松手</div>
-          <div class="msg-row baby"><img class="msg-avatar" src="assets/expressions/base_idle.png" alt=""><div class="bubble" id="chat-init">奶奶，您今天想和皓皓聊点什么呀？</div></div>
+          <div class="msg-row baby"><img class="msg-avatar" src="assets/expressions/base_idle.png" alt=""><div class="bubble" id="chat-init">您好，您今天想和皓皓聊点什么呀？</div></div>
         </div>
         <div class="chat-controls">
           <div class="asr-panel hidden" id="asr-panel">
@@ -800,7 +800,7 @@ body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-too
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v70 · 2026-12-18 · 修复检查更新连不上服务器（多源竞速）';
+var BUILD='v71 · 2026-12-18 · 聊天开场白称谓跟随人物设定';
 // v56：所有版本号水印统一从 BUILD 自动派生，杜绝"启动页新版本/主界面旧版本"打架
 try{
   var _b=BUILD.split(' · '), _short=_b[0]+' · '+(_b[1]||'').slice(5); // v56 · 12-14
@@ -1012,6 +1012,8 @@ ${l.stack}`)}else c=(_o$stack=o===null||o===void 0?void 0:o.stack)!==null&&_o$st
 <!-- v69：在线更新（修复"网络好却下载失败"，多源降级+明确报错），必须先于 app.js 加载 -->
 <script src="js/ota-v70.js?v=103"></script>
 <script src="js/photo-viewer-v68.js?v=101"></script>
+<!-- v71：聊天开场白称谓跟随设置页的人物设定（自包含，独立于 app.js） -->
+<script src="js/name-sync-v71.js?v=104"></script>
 <script src="js/app.js?v=101"></script>
 <script>
 /* ===== v58 障碍格样式守卫（终极兜底，专治真机WebView强缓存）：
