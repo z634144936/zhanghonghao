@@ -71,9 +71,11 @@ jobs:
           cd www && zip -qr ../nuansunwa-web.zip . && cd ..
           mkdir -p ota
           cp nuansunwa-web.zip ota/nuansunwa-web.zip
+          JSD_URL="https://cdn.jsdelivr.net/gh/${GITHUB_REPO}@main/ota/nuansunwa-web.zip"
           RAW_URL="https://raw.githubusercontent.com/${GITHUB_REPO}/main/ota/nuansunwa-web.zip"
           REL_URL="https://github.com/${GITHUB_REPO}/releases/latest/download/nuansunwa-web.zip"
-          printf '{"version":"%s","urls":["%s","%s"],"url":"%s","message":"在线更新 %s"}\n' "$VER" "$RAW_URL" "$REL_URL" "$RAW_URL" "$VER" > ota/version.json
+          # v69：jsDelivr 国内 CDN 优先（实测最快最稳）；raw/release 兜底
+          printf '{"version":"%s","urls":["%s","%s","%s"],"url":"%s","message":"在线更新 %s"}\n' "$VER" "$JSD_URL" "$RAW_URL" "$REL_URL" "$JSD_URL" "$VER" > ota/version.json
           echo "OTA version: $VER"
           cat ota/version.json
 
