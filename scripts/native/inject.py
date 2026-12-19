@@ -51,6 +51,14 @@ def main():
         f.write(open('scripts/native/OtaDownloader.java', encoding='utf-8').read())
     print('plugin copied:', odst)
 
+    # v75：OTA 根治——把 APK 内置 assets 补齐到 Capgo bundle 目录（精简代码包方案）
+    li_src = 'scripts/native/LiteInstaller.java'
+    if os.path.exists(li_src):
+        li_dst = os.path.join(os.path.dirname(dst), 'LiteInstaller.java')
+        with open(li_dst, 'w', encoding='utf-8') as f:
+            f.write(open(li_src, encoding='utf-8').read())
+        print('plugin copied:', li_dst)
+
     # v68：独立图片保存插件（家人消息照片存到手机相册）
     # 与 NativeVoice 同包，复用上面的 dst 目录，避免包路径写死出错
     ps_src = 'scripts/native/PhotoSaver.java'
@@ -84,6 +92,7 @@ def main():
         'import com.nuansunwa.plugin.NativeVoice;\n' +
         'import com.nuansunwa.plugin.PhotoSaver;\n' +
         'import com.nuansunwa.plugin.OtaDownloader;\n' +
+        'import com.nuansunwa.plugin.LiteInstaller;\n' +
         'import ee.forgr.capacitor_updater.CapacitorUpdaterPlugin;\n\n' +
         'public class MainActivity extends BridgeActivity {\n' +
         '    private static final int MIC_PERM_REQ = 2007;\n' +
@@ -92,6 +101,7 @@ def main():
         '        registerPlugin(NativeVoice.class);\n' +
         '        registerPlugin(PhotoSaver.class);\n' +
         '        registerPlugin(OtaDownloader.class);\n' +
+        '        registerPlugin(LiteInstaller.class);\n' +
         '        registerPlugin(CapacitorUpdaterPlugin.class);\n' +
         '        super.onCreate(savedInstanceState);\n' +
         '        try {\n' +

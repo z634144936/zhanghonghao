@@ -68,15 +68,25 @@ jobs:
           GITHUB_REPO: z634144936/zhanghonghao
         run: |
           VER="1.${RUN_NUM}.0"
+          # v75：完整包（旧客户端兼容，含 assets）
           cd www && zip -qr ../nuansunwa-web.zip . && cd ..
+          # v75：精简代码包（新客户端用，只含 index.html/js/css，assets 从 APK 内置补齐）
+          cd www && zip -qr ../nuansunwa-code.zip index.html js css && cd ..
           mkdir -p ota
           cp nuansunwa-web.zip ota/nuansunwa-web.zip
+          cp nuansunwa-code.zip ota/nuansunwa-code.zip
           JSD_URL="https://cdn.jsdelivr.net/gh/${GITHUB_REPO}@main/ota/nuansunwa-web.zip"
           RAW_URL="https://raw.githubusercontent.com/${GITHUB_REPO}/main/ota/nuansunwa-web.zip"
           REL_URL="https://github.com/${GITHUB_REPO}/releases/latest/download/nuansunwa-web.zip"
-          # v69：jsDelivr 国内 CDN 优先（实测最快最稳）；raw/release 兜底
-          printf '{"version":"%s","urls":["%s","%s","%s"],"url":"%s","message":"在线更新 %s"}\n' "$VER" "$JSD_URL" "$RAW_URL" "$REL_URL" "$JSD_URL" "$VER" > ota/version.json
-          echo "OTA version: $VER"
+          # v75：精简代码包多源（~650KB，根治 34MB 断流）
+          LITE_JSD="https://cdn.jsdelivr.net/gh/${GITHUB_REPO}@main/ota/nuansunwa-code.zip"
+          LITE_RAW="https://raw.githubusercontent.com/${GITHUB_REPO}/main/ota/nuansunwa-code.zip"
+          LITE_REL="https://github.com/${GITHUB_REPO}/releases/latest/download/nuansunwa-code.zip"
+          # lite/liteUrls：新客户端 v75+ 用精简包；urls/url：旧客户端兼容完整包
+          printf '{"version":"%s","liteUrl":"%s","liteUrls":["%s","%s","%s"],"urls":["%s","%s","%s"],"url":"%s","message":"在线更新 %s"}\n' \
+            "$VER" "$LITE_JSD" "$LITE_JSD" "$LITE_RAW" "$LITE_REL" \
+            "$JSD_URL" "$RAW_URL" "$REL_URL" "$JSD_URL" "$VER" > ota/version.json
+          echo "OTA version: $VER  (lite code zip: $(stat -c%s nuansunwa-code.zip) bytes, full: $(stat -c%s nuansunwa-web.zip) bytes)"
           cat ota/version.json
 
       # artifact 需要登录才能下；Release 资产是公开直链，任何设备都能直接下载安装
@@ -88,10 +98,12 @@ jobs:
           body: |
             自动构建产物，提交 ${{ github.sha }}
             APK 直链：https://github.com/z634144936/zhanghonghao/releases/latest/download/nuansunwa.apk
-            在线更新包：https://github.com/z634144936/zhanghonghao/releases/latest/download/nuansunwa-web.zip
+            在线更新包(完整)：https://github.com/z634144936/zhanghonghao/releases/latest/download/nuansunwa-web.zip
+            在线更新包(精简代码,推荐)：https://github.com/z634144936/zhanghonghao/releases/latest/download/nuansunwa-code.zip
           files: |
             nuansunwa.apk
             nuansunwa-web.zip
+            nuansunwa-code.zip
           prerelease: false
           make_latest: true
 
@@ -100,11 +112,11 @@ jobs:
         run: |
           git config user.name "nuansunwa-bot"
           git config user.email "bot@local.dev"
-          git add -f ota/version.json ota/nuansunwa-web.zip
+          git add -f ota/version.json ota/nuansunwa-web.zip ota/nuansunwa-code.zip
           if git diff --cached --quiet; then
             echo "OTA 文件无变化，跳过提交"
           else
-            git commit -m "chore: 更新 OTA 版本清单与更新包 [skip ci]"
+            git commit -m "chore: 更新 OTA 版本清单与更新包(含精简代码包) [skip ci]"
             git push origin HEAD:${{ github.ref_name }}
           fi
 
