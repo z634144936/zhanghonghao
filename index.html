@@ -800,7 +800,7 @@ body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-too
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v73 · 2026-12-18 · 修复真机新增提醒点不了（独立模块）';
+var BUILD='v74 · 2026-12-19 · 统一弹窗管理：修复新增/求助/紧急联系人点击失效';
 // v56：所有版本号水印统一从 BUILD 自动派生，杜绝"启动页新版本/主界面旧版本"打架
 try{
   var _b=BUILD.split(' · '), _short=_b[0]+' · '+(_b[1]||'').slice(5); // v56 · 12-14
@@ -1006,16 +1006,15 @@ ${l.stack}`)}else c=(_o$stack=o===null||o===void 0?void 0:o.stack)!==null&&_o$st
 <script src="js/fireworks-v65.js?v=101"></script>
 <script src="js/match3-v59.js?v=101"></script>
 <script src="js/goldminer-v64.js?v=101"></script>
-<!-- v69：一键求助独立自包含模块（修复"只弹输入框"），必须先于 app.js 加载 -->
-<script src="js/sos-v69.js?v=102"></script>
 <script src="js/ota-base.js?v=101"></script>
 <!-- v69：在线更新（修复"网络好却下载失败"，多源降级+明确报错），必须先于 app.js 加载 -->
 <script src="js/ota-v72.js?v=105"></script>
 <script src="js/photo-viewer-v68.js?v=101"></script>
 <!-- v71：聊天开场白称谓跟随设置页的人物设定（自包含，独立于 app.js） -->
 <script src="js/name-sync-v71.js?v=104"></script>
-<!-- v73：新增提醒独立自包含模块（真机上 app.js 靠后绑定易丢失，点新增没反应），必须先于 app.js 加载 -->
-<script src="js/remind-add-v73.js?v=106"></script>
+<!-- v74：统一弹窗管理（新增提醒 / 一键求助 / 紧急联系人）——根治残留弹窗遮挡+软键盘顶飞；
+     替换旧 sos-v69.js 和 remind-add-v73.js，必须先于 app.js 加载 -->
+<script src="js/ui-overlay-v74.js?v=107"></script>
 <script src="js/app.js?v=101"></script>
 <script>
 /* ===== v58 障碍格样式守卫（终极兜底，专治真机WebView强缓存）：
