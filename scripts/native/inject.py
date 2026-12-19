@@ -159,6 +159,11 @@ def main():
         'android.permission.READ_PHONE_STATE',
         'android.permission.WRITE_EXTERNAL_STORAGE',
         'android.permission.READ_EXTERNAL_STORAGE',
+        # v76：到点提醒要弹系统通知，Android 13(API 33)+ 必须声明并运行时申请
+        'android.permission.POST_NOTIFICATIONS',
+        # v76：保证按重复闹钟在待机/锁屏下也能准时触发
+        'android.permission.WAKE_LOCK',
+        'android.permission.RECEIVE_BOOT_COMPLETED',
     ]
     for perm in extra_perms:
         if perm not in s:

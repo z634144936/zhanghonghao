@@ -52,35 +52,56 @@ async function initBack(){
 // v44：给原生 onBackPressed 调的入口（不依赖 Capacitor 插件注册是否成功）
 global.__nswBack=function(){ try{ return handleBack(); }catch(e){} };
 
-/* ---------- 本地通知（提醒到点弹系统通知） ---------- */
+/* ---------- 本地通知（提醒到点弹系统通知） ----------
+   v76 根因修复（真机实测，非猜测）：
+     旧代码用 global.LocalNotifications 判断并调用，但 Capacitor 5 的插件
+     从不挂到 window 全局对象上（voice.js 早已验证过这个坑），于是
+     `!global.LocalNotifications` 恒为 true —— 每次 scheduleReminders 都直接
+     return false，系统通知从未真正排上，这就是「设了时间到点没反应」的原生层根因。
+     改为与 voice.js 同款：用 Capacitor 原生桥 nativePromise 按插件名直调，
+     只要桥在就能调到，不依赖任何注入对象。 */
+const LN='LocalNotifications';
+function lnCall(method,options){
+  const C=global.Capacitor;
+  if(!C || typeof C.nativePromise!=='function') return null;
+  return C.nativePromise(LN,method,options||{});
+}
+function lnReady(){
+  // nativePromise 存在即视为桥已注入（voice.js 已验证的判断方式）
+  return inCapacitor() && !!(global.Capacitor && typeof global.Capacitor.nativePromise==='function');
+}
 async function requestNotifyPermission(){
-  if(!inCapacitor()||!global.LocalNotifications) return false;
-  try{ const r=await global.LocalNotifications.requestPermissions(); return r&&r.display==='granted'; }
-  catch(e){ return false; }
+  if(!lnReady()) return false;
+  try{
+    let r;
+    if(lnCall) r=await lnCall('requestPermissions',{});
+    if(r){ if(r.display) return r.display==='granted'; if(typeof r.granted==='boolean') return r.granted; }
+    return false;
+  }catch(e){ console.warn('[apk] notify permission',e); return false; }
 }
 /* 按 S.reminders 安排未来 7 天的重复提醒 */
 async function scheduleReminders(reminders){
-  if(!inCapacitor()||!global.LocalNotifications) return false;
+  if(!lnReady()) return false;
   try{
-    await global.LocalNotifications.cancel({ids:reminders.map((r,i)=>1000+i)});
+    await lnCall('cancel',{ids:(reminders||[]).map((r,i)=>1000+i)});
     const now=new Date(); const items=[];
     reminders.forEach((r,i)=>{
       if(r.done) return;
       const [hh,mm]=String(r.time||'08:00').split(':').map(Number);
-      // 未来 7 天，每天同一时间
       for(let d=0;d<7;d++){
         const at=new Date(now.getFullYear(),now.getMonth(),now.getDate()+d,hh||0,mm||0,0);
         if(at<=now) continue;
         items.push({
-          id:1000+i, // 每天复用 id，上面 cancel 后重排
+          id:1000+i,
           title:'暖孙娃提醒：'+r.title,
           body:'该'+r.title+'啦，点开看看～',
           schedule:{at:at.toISOString(),repeats:true,every:'day'}
         });
-        break; // 用 repeats 只需排第一条
+        break;
       }
     });
-    if(items.length) await global.LocalNotifications.schedule({notifications:items});
+    if(items.length) await lnCall('schedule',{notifications:items});
+    console.log('[apk] 已排系统提醒 '+items.length+' 条');
     return true;
   }catch(e){ console.warn('[apk] schedule reminders',e); return false; }
 }

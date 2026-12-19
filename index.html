@@ -800,7 +800,7 @@ body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-too
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v75 · 2026-12-19 · 在线更新根治：精简代码包+assets本地补齐，告别34MB断流';
+var BUILD='v76 · 2026-12-19 · 提醒时间滚轮选择+到点语音响铃震动真提醒';
 // v56：所有版本号水印统一从 BUILD 自动派生，杜绝"启动页新版本/主界面旧版本"打架
 try{
   var _b=BUILD.split(' · '), _short=_b[0]+' · '+(_b[1]||'').slice(5); // v56 · 12-14
@@ -998,7 +998,7 @@ ${l.stack}`)}else c=(_o$stack=o===null||o===void 0?void 0:o.stack)!==null&&_o$st
 <script src="js/cloud.js?v=101"></script>
 <script src="js/sync.js?v=101"></script>
 <script src="js/voice.js?v=101"></script>
-<script src="js/apk.js?v=101"></script>
+<script src="js/apk.js?v=110"></script>
 <script src="js/api.js?v=101"></script>
 <script src="js/viseme-map.js?v=101"></script>
 <script src="js/viseme.js?v=101"></script>
@@ -1012,9 +1012,9 @@ ${l.stack}`)}else c=(_o$stack=o===null||o===void 0?void 0:o.stack)!==null&&_o$st
 <script src="js/photo-viewer-v68.js?v=101"></script>
 <!-- v71：聊天开场白称谓跟随设置页的人物设定（自包含，独立于 app.js） -->
 <script src="js/name-sync-v71.js?v=104"></script>
-<!-- v74：统一弹窗管理（新增提醒 / 一键求助 / 紧急联系人）——根治残留弹窗遮挡+软键盘顶飞；
-     替换旧 sos-v69.js 和 remind-add-v73.js，必须先于 app.js 加载 -->
-<script src="js/ui-overlay-v74.js?v=107"></script>
+<!-- v76：统一弹窗 + 提醒引擎（新增提醒时间改为上下滑动滚轮 / 一键求助 / 紧急联系人 /
+     到点语音响铃震动真提醒）——替换 v74（不可并存，避免同按钮双拦截），必须先于 app.js 加载 -->
+<script src="js/ui-overlay-v76.js?v=110"></script>
 <script src="js/app.js?v=101"></script>
 <script>
 /* ===== v58 障碍格样式守卫（终极兜底，专治真机WebView强缓存）：
