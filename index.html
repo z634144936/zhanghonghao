@@ -800,7 +800,7 @@ body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-too
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v78 · 2026-12-21 · 退出后系统闹钟照响(AlarmManager)：原生配置不变+闹钟调度推迟到保存提醒时才触发，杜绝启动闪退';
+var BUILD='v79 · 2026-12-21 · 修v78装上闪退：真凶=app.js启动800ms调scheduleReminders触发原生通知，已移除；系统闹钟仅用户保存提醒时排';
 // v56：所有版本号水印统一从 BUILD 自动派生，杜绝"启动页新版本/主界面旧版本"打架
 try{
   var _b=BUILD.split(' · '), _short=_b[0]+' · '+(_b[1]||'').slice(5); // v56 · 12-14
@@ -1015,7 +1015,7 @@ ${l.stack}`)}else c=(_o$stack=o===null||o===void 0?void 0:o.stack)!==null&&_o$st
 <!-- v78：统一弹窗 + 提醒引擎（滚轮选时间 / 到点前台语音响铃震动 / 系统级闹钟 App 退出也响 /
      一键求助 / 紧急联系人）——替换 v74、v76（不可并存，避免同按钮双拦截），必须先于 app.js 加载 -->
 <script src="js/ui-overlay-v78.js?v=112"></script>
-<script src="js/app.js?v=101"></script>
+<script src="js/app.js?v=113"></script>
 <script>
 /* ===== v58 障碍格样式守卫（终极兜底，专治真机WebView强缓存）：
    无论 match3.js 是新DOM(.ice-plate)还是被缓存成老DOM(.icy + i.ov.ice)，

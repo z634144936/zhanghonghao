@@ -1777,7 +1777,12 @@ if($('#sos-contact-val') && S.sosContact) $('#sos-contact-val').textContent=S.so
 applyFontLevel(S.fontLevel||2);
 
 /* ---------- 启动 ---------- */
-setTimeout(()=>{ if(window.APK){ APK.init().then(()=>APK.scheduleReminders(S.reminders)).catch(()=>{}); } }, 800);
+/* v79：启动路径绝不调 scheduleReminders——这是 v76/v78 装上闪退的真凶。
+   原生 dex 与不闪退的 v77 完全相同，唯一差别就是启动时这行触发了系统通知原生调用
+   （requestPermissions + schedule 组合），在某些机型启动阶段崩溃。
+   系统闹钟改为仅在用户保存/删除/打卡提醒时按需排程（见 ui-overlay-v78.js 的 notifySystem），
+   启动零原生通知行为。App 被杀后闹钟靠系统 AlarmManager 自己维持，无需启动时重排。 */
+setTimeout(()=>{ if(window.APK){ try{ APK.init().catch(()=>{}); }catch(e){} } }, 800);
 setInterval(updateHomeClock, 1000);              // 首页时钟每秒刷新
 updateHomeClock();
 setTimeout(autoLocate, 1200);                    // 稍等首屏渲染完再请求授权
