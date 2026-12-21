@@ -517,6 +517,60 @@ async function storageUpload(path,body,contentType){
   if(r&&r.error) throw (r.error instanceof Error?r.error:new Error(r.error.message||'上传失败'));
   return r;
 }
+
+/* v82：视频上传专用通道 —— 绕过 SDK storage.upload 的 CORS 死穴。
+   实测铁证(真实 origin + 浏览器控制台)：SDK 的 uploadOrUpdate 会强制加
+   `cache-control` 和 `x-upsert` 两个请求头，而云端网关的 Access-Control-
+   Allow-Headers 不包含它们 → 浏览器预检直接判失败 → fetch 抛
+   `TypeError: Failed to fetch`（小程序用 wx.request 不走浏览器 CORS 故没事）。
+   这里用最保守的 XMLHttpRequest 直传，只带网关明确允许的三个头：
+   x-wb-webapp-access-key / Authorization / Content-Type，并带真实 token
+   （ensureAccessToken 会自动刷新），彻底根治 Failed to fetch 与匿名 401。
+   onProgress(pct) 可选，用 xhr.upload 上报真实上传进度。 */
+function storageUploadRaw(path,body,contentType,onProgress){
+  const full=PUB.endpoint+'/.cloud/storage/object/'+String(path).split('/').map(encodeURIComponent).join('/');
+  return (async function(){
+    let token;
+    try{ token=await ensureAccessToken(); }
+    catch(e){ throw {code:'login_required',message:'请先登录家庭账号，登录后才能发视频'}; }
+    return new Promise(function(resolve,reject){
+      let xhr; try{ xhr=new XMLHttpRequest(); }catch(e){ reject(e); return; }
+      try{
+        xhr.open('POST',full,true);
+        xhr.setRequestHeader('x-wb-webapp-access-key',PUB.publishableKey);
+        xhr.setRequestHeader('Authorization','Bearer '+token);
+        xhr.setRequestHeader('Content-Type',contentType||'application/octet-stream');
+        // 网关单文件大小上限实测 100MB 可过 / 110MB 413，给 xhr 足够超时
+        xhr.timeout=180000;
+        if(xhr.upload&&typeof onProgress==='function'){
+          xhr.upload.onprogress=function(ev){
+            try{ if(ev&&ev.lengthComputable) onProgress(Math.min(99,Math.round(ev.loaded/ev.total*100))); }catch(e){}
+          };
+        }
+        xhr.onreadystatechange=function(){
+          if(xhr.readyState!==4) return;
+          var status=xhr.status;
+          if(status>=200&&status<300){
+            var d=null; try{ d=xhr.responseText?JSON.parse(xhr.responseText):null; }catch(e){}
+            if(d&&d.error){ reject(new Error(d.error.message||d.error.code||'上传失败')); return; }
+            if(typeof onProgress==='function'){ try{ onProgress(100); }catch(e){} }
+            resolve(d||{path:path}); return;
+          }
+          var msg='HTTP '+status;
+          try{ var j=JSON.parse(xhr.responseText); if(j&&j.message) msg=j.message;
+            else if(j&&j.error&&j.error.message) msg=j.error.message;
+            else if(j&&j.error_description) msg='登录已过期，请重新登录后再发'; }catch(e){}
+          if(status===401||status===403) msg='登录已过期，请退出后重新登录家庭账号再发视频';
+          if(status===413) msg='视频太大啦（云端上限约100MB），换个小一点的';
+          reject(new Error(msg));
+        };
+        xhr.onerror=function(){ reject(new Error('网络请求失败，请检查网络后重试')); };
+        xhr.ontimeout=function(){ reject(new Error('上传超时，请在网络好时重试')); };
+        xhr.send(body);
+      }catch(e){ reject(e); }
+    });
+  })();
+}
 async function storageSignedUrls(paths,expiresIn){
   const list=(Array.isArray(paths)?paths:[]).filter(Boolean);
   if(!list.length) return {};
@@ -546,6 +600,6 @@ function warmup(){
 }
 global.CloudNSW={init,getSession,sendCode,verifyCode,signOut,loadFamily,saveFamily,chat,greeting,nowWeather,rainAlert,guard,parseJSON,PUB,bindCreate,bindRedeem,chatLoad,chatAppend,
   getSavedSession,ensureAccessToken,llmStreamXHR,warmup,
-  storageUpload,storageSignedUrls,storageUserPath,
+  storageUpload,storageUploadRaw,storageSignedUrls,storageUserPath,
   tools:{toolClock,toolLunar,fetchWeather,buildToolContext}};
 })(window);

@@ -17,7 +17,8 @@
     elder:  { body:'#family-chat-body', btn:'#family-video-btn', input:'#family-video-input' },
     family: { body:'#fam-chat-body',    btn:'#fam-video-btn',    input:'#fam-video-input' }
   };
-  var MAX_BYTES = 50 * 1024 * 1024; // 50MB 上限，老人流量友好
+  // v82：网关单文件上限实测 100MB 可过 / 110MB 返回 413，放宽到 100MB
+  var MAX_BYTES = 100 * 1024 * 1024;
   var enhancing = { elder:false, family:false };
   var cache = { map:{}, ts:0 };
 
@@ -30,6 +31,13 @@
       clearTimeout(t._vt); t._vt=setTimeout(function(){ t.classList.remove('show'); },2800); return; }
     try{ alert(m); }catch(e){}
   }
+  /* 上传进度条：直接操作 #toast，不自动消失；done 后交回普通 toast 计时消失 */
+  function progress(m){
+    var t=$('#toast');
+    if(t){ clearTimeout(t._vt); t.textContent=m; t.classList.add('show'); return true; }
+    return false;
+  }
+  function clearProgress(){ var t=$('#toast'); if(t){ clearTimeout(t._vt); t.classList.remove('show'); } }
   function uid(){
     try{ var u=(global.CloudSync&&CloudSync.getUser&&CloudSync.getUser()); return (u&&u.id)||'u'; }
     catch(e){ return 'u'; }
@@ -45,21 +53,28 @@
       var f=e.target.files&&e.target.files[0]; e.target.value='';
       if(!f) return;
       if(!/^video\//.test(f.type)){ toast('请选一个视频文件'); return; }
-      if(f.size>MAX_BYTES){ toast('视频太大啦（超过50MB），发不出去，换个短一点的'); return; }
-      toast('视频收到啦，正在上传…');
+      if(f.size>MAX_BYTES){ toast('视频太大啦（云端上限约100MB），换个短一点的'); return; }
+      progress('视频收到啦，正在上传 0%…');
+      var lastPct=-1;
       try{
-        if(!(global.CloudNSW&&CloudNSW.storageUpload)) throw new Error('云端没连上，请检查网络');
-        var ab = (f.arrayBuffer)? await f.arrayBuffer() : await new Promise(function(res,rej){
-          var r=new FileReader(); r.onload=function(){res(r.result);}; r.onerror=rej; r.readAsArrayBuffer(f);
-        });
+        if(!(global.CloudNSW&&CloudNSW.storageUploadRaw)) throw new Error('云端没连上，请检查网络');
         var ext=((f.name.match(/\.(mp4|webm|mov|m4v|3gp)$/i)||[])[1]||'mp4').toLowerCase();
         var ct={mp4:'video/mp4',m4v:'video/mp4',webm:'video/webm',mov:'video/quicktime','3gp':'video/3gpp'}[ext]||'video/mp4';
         var key=CloudNSW.storageUserPath(uid(),'family/video-'+Date.now()+'-'+Math.floor(Math.random()*10000)+'.'+ext);
-        await CloudNSW.storageUpload(key,ab,ct);
+        // v82：直接把 File 交给 XHR 流式上传，不读进内存（100MB 视频读 ArrayBuffer 会让老手机 OOM 闪退）
+        await CloudNSW.storageUploadRaw(key,f,ct,function(pct){
+          if(pct!==lastPct && (pct%10===0||pct===99)){ lastPct=pct; progress('视频上传中 '+pct+'%…'); }
+        });
+        clearProgress();
         // 复用 app.js 的发送函数：统一存本地 + 匿名RPC上云 + 未读计数 + 渲染
         global.__NSW__.sendFamilyMessage(side,{type:'video',videoPath:key,image:'[视频]',text:'[视频]'});
         toast('视频发出去啦，家人打开就能看');
-      }catch(err){ console.warn('[fam video]',err); toast('视频发送失败：'+((err&&err.message)||'请重试')); }
+      }catch(err){
+        clearProgress(); console.warn('[fam video]',err);
+        var m=(err&&err.message)||'请重试';
+        if(err&&err.code==='login_required') toast(m);
+        else toast('视频发送失败：'+m);
+      }
     };
   }
 
