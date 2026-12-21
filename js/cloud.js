@@ -528,7 +528,11 @@ async function storageUpload(path,body,contentType){
    （ensureAccessToken 会自动刷新），彻底根治 Failed to fetch 与匿名 401。
    onProgress(pct) 可选，用 xhr.upload 上报真实上传进度。 */
 function storageUploadRaw(path,body,contentType,onProgress){
-  const full=PUB.endpoint+'/.cloud/storage/object/'+String(path).split('/').map(encodeURIComponent).join('/');
+  // 关键：SDK 的 _getFinalPath 会加 bucketId(runtime) 前缀，上传 URL 必须是
+  // /object/runtime/<path>，否则对象落到错误 key，签名 URL 日后读不到。
+  // 分段 encodeURIComponent 保留 '/' 分隔符，与 SDK 路径规范化一致。
+  var bucket='runtime';
+  const full=PUB.endpoint+'/.cloud/storage/object/'+bucket+'/'+String(path).split('/').map(encodeURIComponent).join('/');
   return (async function(){
     let token;
     try{ token=await ensureAccessToken(); }
