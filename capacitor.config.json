@@ -8,7 +8,7 @@
   },
   "plugins": {
     "LocalNotifications": {
-      "smallIcon": "ic_transparent",
+      "smallIcon": "ic_stat_notify",
       "iconColor": "#F08A3C"
     },
     "CapacitorUpdater": {
