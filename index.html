@@ -800,7 +800,7 @@ body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-too
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v79 · 2026-12-21 · 修v78装上闪退：真凶=app.js启动800ms调scheduleReminders触发原生通知，已移除；系统闹钟仅用户保存提醒时排';
+var BUILD='v80 · 2026-12-21 · 根治提醒闪退：弃用会崩的第三方通知插件，改自写原生闹钟ReminderAlarm(AlarmManager+静态广播，全程try/catch)；点保存不再闪退，退出后照样响';
 // v56：所有版本号水印统一从 BUILD 自动派生，杜绝"启动页新版本/主界面旧版本"打架
 try{
   var _b=BUILD.split(' · '), _short=_b[0]+' · '+(_b[1]||'').slice(5); // v56 · 12-14
@@ -998,7 +998,7 @@ ${l.stack}`)}else c=(_o$stack=o===null||o===void 0?void 0:o.stack)!==null&&_o$st
 <script src="js/cloud.js?v=101"></script>
 <script src="js/sync.js?v=101"></script>
 <script src="js/voice.js?v=101"></script>
-<script src="js/apk.js?v=112"></script>
+<script src="js/apk.js?v=114"></script>
 <script src="js/api.js?v=101"></script>
 <script src="js/viseme-map.js?v=101"></script>
 <script src="js/viseme.js?v=101"></script>

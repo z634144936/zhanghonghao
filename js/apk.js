@@ -52,18 +52,15 @@ async function initBack(){
 // v44：给原生 onBackPressed 调的入口（不依赖 Capacitor 插件注册是否成功）
 global.__nswBack=function(){ try{ return handleBack(); }catch(e){} };
 
-/* ---------- 本地通知（系统级闹钟：App 被杀/锁屏/待机也能响） ----------
-   v78 关键设计（吸取 v76 装上闪退教训，读插件源码实测非猜测）：
-   1) Capacitor 5 插件从不挂到 window 全局，global.LocalNotifications 恒 undefined
-      → 必须用原生桥 nativePromise 按插件名直调（voice.js 早已验证此方案可靠）。
-   2) v76 闪退真凶：把 capacitor.config 的 smallIcon 设成 ic_transparent（全透明
-      vector），插件 load() 启动即建通知渠道，国产 ROM 对全透明通知图标极敏感而崩。
-      v78 原生配置保持 v77 不崩状态（smallIcon=ic_stat_notify→插件 fallback 系统安全图标）。
-   3) 最关键：v76 在 init() 启动路径就调 requestPermissions，是"装上就闪退"的触发点。
-      v78 把一切通知原生调用从启动路径彻底移除，改为仅在用户保存提醒时按需调用
-      （见 scheduleReminders / requestNotifyPermission），启动零原生通知行为 → 不闪退。
-   4) 闹钟走系统 AlarmManager（setExact RTC_WAKEUP + 系统广播唤醒），App 退出照样响。 */
-const LN='LocalNotifications';
+/* ---------- 系统闹钟（App 被杀/锁屏/待机也响） ----------
+   v80 根治：彻底弃用 @capacitor/local-notifications（真机实测：只要 nativePromise 调它
+   就闪退，与时机/图标无关；而同通路的 NativeVoice/PhotoSaver 一直正常 → 桥没坏，是这
+   个第三方插件本身崩）。改用自写原生插件 ReminderAlarm（AlarmManager + 静态广播接收器，
+   全程 try/catch，最坏只是闹钟不响，绝不崩 App）。
+   1) Capacitor 插件从不挂 window 全局 → 用原生桥 nativePromise 按插件名直调。
+   2) 只在用户保存/删除/打卡提醒时调用；启动路径零原生通知行为（v77 不闪退状态）。
+   3) 插件内部在 schedule 时自行申请通知权限（用户交互上下文，安全）。 */
+const LN='ReminderAlarm';
 function lnCall(method,options){
   const C=global.Capacitor;
   if(!C || typeof C.nativePromise!=='function') return null;
@@ -72,36 +69,24 @@ function lnCall(method,options){
 function lnReady(){
   return inCapacitor() && !!(global.Capacitor && typeof global.Capacitor.nativePromise==='function');
 }
-async function requestNotifyPermission(){
-  if(!lnReady()) return false;
-  try{
-    const r=await lnCall('requestPermissions',{});
-    if(r){ if(r.display) return r.display==='granted'; if(typeof r.granted==='boolean') return r.granted; }
-    return false;
-  }catch(e){ return false; }
-}
-/* 按 S.reminders 安排未来 7 天的重复系统闹钟（仅在用户保存提醒时调用，不进启动路径） */
+/* 按 S.reminders 安排系统闹钟（仅在用户保存提醒时调用，不进启动路径）。
+   新插件的 schedule 内部会申请通知权限并自动排每天循环，接口：{notifications:[{id,title,body,schedule:{at}}]} */
 async function scheduleReminders(reminders){
   if(!lnReady()) return false;
   try{
-    // 按需申请通知权限（Android 13+ 首次会弹一次授权，之后静默）
-    await requestNotifyPermission();
     await lnCall('cancel',{ids:(reminders||[]).map((r,i)=>1000+i)});
     const now=new Date(); const items=[];
     reminders.forEach((r,i)=>{
       if(r.done) return;
       const [hh,mm]=String(r.time||'08:00').split(':').map(Number);
-      for(let d=0;d<7;d++){
-        const at=new Date(now.getFullYear(),now.getMonth(),now.getDate()+d,hh||0,mm||0,0);
-        if(at<=now) continue;
-        items.push({
-          id:1000+i,
-          title:'暖孙娃提醒：'+r.title,
-          body:'该'+r.title+'啦，点开看看～',
-          schedule:{at:at.toISOString(),repeats:true,every:'day'}
-        });
-        break; // 用 repeats 只需排第一条，系统闹钟每天自动复发
-      }
+      let at=new Date(now.getFullYear(),now.getMonth(),now.getDate(),hh||0,mm||0,0);
+      if(at<=now) at=new Date(at.getTime()+24*3600*1000); // 今天过了就排明天
+      items.push({
+        id:1000+i,
+        title:'暖孙娃提醒：'+r.title,
+        body:'该'+r.title+'啦，点开看看～',
+        schedule:{at:at.toISOString()}
+      });
     });
     if(items.length) await lnCall('schedule',{notifications:items});
     console.log('[apk] 已排系统闹钟 '+items.length+' 条（App 退出也会响）');
@@ -167,5 +152,5 @@ async function init(){
   }
 }
 
-global.APK={inCapacitor,pushScreen,handleBack,scheduleReminders,currentLocation,sosWithLocation,checkSilence,init,requestNotifyPermission};
+global.APK={inCapacitor,pushScreen,handleBack,scheduleReminders,currentLocation,sosWithLocation,checkSilence,init};
 })(window);

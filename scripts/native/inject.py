@@ -69,6 +69,16 @@ def main():
             f.write(open(ps_src, encoding='utf-8').read())
         print('plugin copied:', ps_dst)
 
+    # v80：自写系统闹钟插件，彻底替代一调用就闪退的 @capacitor/local-notifications
+    # 插件本体 + 静态广播接收器（App 被杀也响）一起复制
+    for ra_file in ('ReminderAlarm.java', 'ReminderAlarmReceiver.java'):
+        ra_src = os.path.join('scripts/native', ra_file)
+        if os.path.exists(ra_src):
+            ra_dst = os.path.join(os.path.dirname(dst), ra_file)
+            with open(ra_dst, 'w', encoding='utf-8') as f:
+                f.write(open(ra_src, encoding='utf-8').read())
+            print('plugin copied:', ra_dst)
+
     # 2) 生成 MainActivity（Capacitor 5：registerPlugin 必须在 super.onCreate 之前）
     main = 'android/app/src/main/java/%s/MainActivity.java' % pkg_path
     java_root = 'android/app/src/main/java'
@@ -93,6 +103,7 @@ def main():
         'import com.nuansunwa.plugin.PhotoSaver;\n' +
         'import com.nuansunwa.plugin.OtaDownloader;\n' +
         'import com.nuansunwa.plugin.LiteInstaller;\n' +
+        'import com.nuansunwa.plugin.ReminderAlarm;\n' +
         'import ee.forgr.capacitor_updater.CapacitorUpdaterPlugin;\n\n' +
         'public class MainActivity extends BridgeActivity {\n' +
         '    private static final int MIC_PERM_REQ = 2007;\n' +
@@ -102,6 +113,7 @@ def main():
         '        registerPlugin(PhotoSaver.class);\n' +
         '        registerPlugin(OtaDownloader.class);\n' +
         '        registerPlugin(LiteInstaller.class);\n' +
+        '        registerPlugin(ReminderAlarm.class);\n' +
         '        registerPlugin(CapacitorUpdaterPlugin.class);\n' +
         '        super.onCreate(savedInstanceState);\n' +
         '        try {\n' +
@@ -159,11 +171,26 @@ def main():
         'android.permission.READ_PHONE_STATE',
         'android.permission.WRITE_EXTERNAL_STORAGE',
         'android.permission.READ_EXTERNAL_STORAGE',
+        # v80：自写闹钟——通知权限(Android13+)、精确闹钟(Android12+)、开机自启
+        'android.permission.POST_NOTIFICATIONS',
+        'android.permission.SCHEDULE_EXACT_ALARM',
+        'android.permission.RECEIVE_BOOT_COMPLETED',
+        'android.permission.VIBRATE',
     ]
     for perm in extra_perms:
         if perm not in s:
             s = s.replace('</manifest>',
                           '    <uses-permission android:name="%s" />\n</manifest>' % perm)
+    # v80：静态注册闹钟接收器——App 被杀/未启动也能被系统闹钟唤醒响铃
+    if 'ReminderAlarmReceiver' not in s:
+        s = s.replace('</application>',
+                      '        <receiver android:name="com.nuansunwa.plugin.ReminderAlarmReceiver"\n'
+                      '                  android:exported="false" android:enabled="true">\n'
+                      '            <intent-filter>\n'
+                      '                <action android:name="com.nuansunwa.REMINDER_FIRE" />\n'
+                      '            </intent-filter>\n'
+                      '        </receiver>\n'
+                      '    </application>')
     if xf_ready and 'requestLegacyExternalStorage' not in s:
         s = s.replace('<application', '<application android:requestLegacyExternalStorage="true"', 1)
     if '<queries>' not in s:
