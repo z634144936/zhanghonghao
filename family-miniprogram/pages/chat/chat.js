@@ -47,9 +47,12 @@ Page({
         try {
             const s = (await load()) || {}
             const chat = Array.isArray(s.familyChat) ? s.familyChat : []
-            // 收集需要换取签名 URL 的存储路径
+            // 收集需要换取签名 URL 的存储路径（图片 + 视频）
             const pathSet = {}
-            chat.forEach(m => { if (m.imagePath) pathSet[m.imagePath] = true })
+            chat.forEach(m => {
+                if (m.imagePath) pathSet[m.imagePath] = true
+                if (m.videoPath) pathSet[m.videoPath] = true
+            })
             const paths = Object.keys(pathSet)
             let signedMap = {}
             if (paths.length) {
@@ -69,7 +72,8 @@ Page({
                 mine: m.from === 'family',
                 type: m.type || 'text',
                 text: m.text || '',
-                image: (m.image && m.image !== '[照片]') ? m.image : (m.imagePath ? signedMap[m.imagePath] : ''),
+                image: (m.image && m.image !== '[照片]' && m.image !== '[视频]') ? m.image : (m.imagePath ? signedMap[m.imagePath] : ''),
+                video: m.videoPath ? (signedMap[m.videoPath] || '') : '',
                 time: m.time || '',
             }))
             this.setData({ loading: false, messages, scrollKey: 'msg-' + (messages.length - 1) })
@@ -151,6 +155,55 @@ Page({
             await this.loadMessages()
         } catch (e) {
             wx.showToast({ title: (e && e.message) || '图片发送失败', icon: 'none' })
+        } finally {
+            wx.hideLoading()
+            this.setData({ sending: false })
+        }
+    },
+
+    /* 发送视频：临时文件 → ArrayBuffer → 云存储 → familyChat.videoPath */
+    async sendVideo() {
+        if (this.data.sending) return
+        const picked = await new Promise(resolve => {
+            wx.chooseMedia({
+                count: 1, mediaType: ['video'], sourceType: ['album', 'camera'],
+                maxDuration: 60,
+                success: (res) => resolve(res.tempFiles && res.tempFiles[0]),
+                fail: () => resolve(null),
+            })
+        })
+        if (!picked) return
+        this.setData({ sending: true })
+        wx.showLoading({ title: '发送中…' })
+        try {
+            const session = await getApp().currentSession()
+            const uid = session && session.user && session.user.id
+            if (!uid) throw new Error('请先登录')
+            const filePath = picked.tempFilePath
+            // 视频统一用 mp4；小程序拍摄/相册视频基本都是 mp4
+            const ext = ((filePath.match(/\.(mp4|mov|m4v|webm)$/i) || [])[1] || 'mp4').replace('.', '').toLowerCase()
+            const key = cloud.storage.userPath(uid, 'family/video-' + Date.now() + '-' + Math.floor(Math.random() * 10000) + '.' + ext)
+            const fs = wx.getFileSystemManager()
+            const arrayBuffer = fs.readFileSync(filePath)
+            const contentType = ext === 'mov' ? 'video/quicktime' : (ext === 'webm' ? 'video/webm' : 'video/mp4')
+            const uploaded = await cloud.storage.upload(key, arrayBuffer, { contentType, upsert: false })
+            if (uploaded && uploaded.error) throw uploaded.error
+
+            const msg = {
+                id: msgId(), from: 'family', type: 'video',
+                text: '[视频]', image: '[视频]', videoPath: key,
+                time: nowTime(), read: false,
+            }
+            await mutate((s) => {
+                s.familyChat = Array.isArray(s.familyChat) ? s.familyChat : []
+                s.familyChat.push(msg)
+                if (s.familyChat.length > 60) s.familyChat = s.familyChat.slice(-60)
+                s.lastInteractionAt = new Date().toISOString()
+                return s
+            })
+            await this.loadMessages()
+        } catch (e) {
+            wx.showToast({ title: (e && e.message) || '视频发送失败', icon: 'none' })
         } finally {
             wx.hideLoading()
             this.setData({ sending: false })

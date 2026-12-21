@@ -74,7 +74,10 @@ function slim(S){
       const x=Object.assign({},m); if(x.photoData){ x.photoData='[照片]'; x.photo=true; } return x;
     });
     if(Array.isArray(d.familyChat)) d.familyChat=d.familyChat.map(m=>{
-      const x=Object.assign({},m); if(x.image){ x.image='[照片]'; } return x;
+      const x=Object.assign({},m);
+      if(x.type==='video'&&x.videoPath){ x.image='[视频]'; }
+      else if(x.image){ x.image='[照片]'; }
+      return x;
     });
   }catch(e){}
   return d;
@@ -101,6 +104,9 @@ function mergeFamilyChat(a,b){
     if(m.image&&m.image!=='[照片]'&&(!prev.image||prev.image==='[照片]')) out.image=m.image;
     if(prev.imagePath&&!m.imagePath) out.imagePath=prev.imagePath;
     if(m.imagePath&&!prev.imagePath) out.imagePath=m.imagePath;
+    // v81：视频路径同样合并，避免整包 upsert 把对方发的视频抹掉
+    if(prev.videoPath&&!m.videoPath) out.videoPath=prev.videoPath;
+    if(m.videoPath&&!prev.videoPath) out.videoPath=m.videoPath;
     map.set(k,out);
   }
   (Array.isArray(a)?a:[]).forEach(put);

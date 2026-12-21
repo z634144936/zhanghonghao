@@ -507,6 +507,35 @@ async function chatAppend(code,msg){
   return [];
 }
 
+/* v81：云端对象存储——家人消息发视频/云端图片用。
+   消息体只存 videoPath/imagePath（一个字符串 key），真正的视频文件放云存储，
+   避免 base64 撑爆 localStorage(5MB)、JSONB 和匿名 RPC 消息体。
+   与子女端小程序共用同一套 SDK / 同一 publishableKey / 同一个 ns_family 环境。 */
+async function storageUpload(path,body,contentType){
+  const c=await init();
+  const r=await c.storage.upload(path,body,{contentType:contentType||'application/octet-stream',upsert:false});
+  if(r&&r.error) throw (r.error instanceof Error?r.error:new Error(r.error.message||'上传失败'));
+  return r;
+}
+async function storageSignedUrls(paths,expiresIn){
+  const list=(Array.isArray(paths)?paths:[]).filter(Boolean);
+  if(!list.length) return {};
+  const c=await init();
+  const r=await c.storage.createSignedUrls(list,expiresIn||3600);
+  if(r&&r.error) throw (r.error instanceof Error?r.error:new Error(r.error.message||'获取图片地址失败'));
+  const arr=(r&&(r.data||r))||[]; const map={};
+  (Array.isArray(arr)?arr:[]).forEach(function(it){
+    if(!it) return;
+    var p=it.path||it.fullPath||''; var u=it.signedUrl||it.signedURL||'';
+    if(p&&u) map[p]=u;
+  });
+  return map;
+}
+function storageUserPath(uid,relativePath){
+  try{ return cloud.storage.userPath(String(uid||''),String(relativePath||'')); }
+  catch(e){ return String(uid||'u')+'/'+String(relativePath||''); }
+}
+
 /* v16：后台预热——用极简请求提前完成 DNS/TLS/CORS预检/模型加载，
    让老人第一条聊天不再等冷启动。失败静默，不影响任何功能。 */
 function warmup(){
@@ -517,5 +546,6 @@ function warmup(){
 }
 global.CloudNSW={init,getSession,sendCode,verifyCode,signOut,loadFamily,saveFamily,chat,greeting,nowWeather,rainAlert,guard,parseJSON,PUB,bindCreate,bindRedeem,chatLoad,chatAppend,
   getSavedSession,ensureAccessToken,llmStreamXHR,warmup,
+  storageUpload,storageSignedUrls,storageUserPath,
   tools:{toolClock,toolLunar,fetchWeather,buildToolContext}};
 })(window);
