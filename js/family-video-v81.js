@@ -1,14 +1,20 @@
 /* ============================================================
-   暖孙娃 v81 · 家人消息「发视频」+ 云端图片/视频播放（自包含）
+   暖孙娃 v83 · 家人消息「发视频」+ 云端图片/视频播放（自包含）
    ------------------------------------------------------------
-   背景：家人消息只支持文字/语音/照片。视频文件几 MB~几十 MB，
-   绝不能 base64 塞进消息体（localStorage 5MB / JSONB / 匿名RPC 都会爆）。
-   方案：视频文件传云端对象存储(cloud.storage)，消息体只存 videoPath 字符串；
-   渲染时把云端路径换成签名 URL，用 <video controls> 播放。
-   同时补上历史缺口：子女端小程序发的云端图片(imagePath)，APK 端以前
-   只显示「（已存云端）」占位文字，这里一并换成真图。
-   实现：document 捕获阶段拦截 + MutationObserver 渲染增强，
-   不依赖 app.js 那个 2125 行超长 IIFE 的靠后绑定（老 WebView 易失效）。
+   v83 根因铁证（不再走 cloud.storage，两端彻底改通）：
+   1) 小程序 SDK 的 createMiniProgramFetch 明确抛
+      "暂不支持非字符串 body（ArrayBuffer/FormData 待补）"，
+      所以小程序端 storage.upload 从来没成功过；
+   2) 云端 storage 匿名一律 401 MISSING_CREDENTIALS，必须有真实
+      登录 token；而老人端 v62 已实测 accessToken/refresh 会失效，
+       familyChat 才改走匿名 RPC；
+   3) 实测云端 ns_chat_load 22 条消息里 0 条 imagePath/videoPath，
+      4 张照片全是 base64 内联（最大 224KB）——
+      唯一两端都验证可用的通道就是「匿名 RPC + 内联 data URL」。
+   方案：视频自动降码率压缩到 <=1.5MB，转 data URL 内联进消息体，
+   走 __NSW__.sendFamilyMessage（匿名 RPC ns_chat_append），
+   与已验证可用的照片通道完全一致，不依赖登录 token、不依赖 storage。
+   渲染：data URL 直接 <video controls>，同时兼容历史 videoPath 签名 URL。
    ============================================================ */
 (function (global) {
   'use strict';
@@ -17,8 +23,9 @@
     elder:  { body:'#family-chat-body', btn:'#family-video-btn', input:'#family-video-input' },
     family: { body:'#fam-chat-body',    btn:'#fam-video-btn',    input:'#fam-video-input' }
   };
-  // v82：网关单文件上限实测 100MB 可过 / 110MB 返回 413，放宽到 100MB
-  var MAX_BYTES = 100 * 1024 * 1024;
+  // 单条视频二进制上限：1.5MB → base64 约 2MB，localStorage(5MB) 与 wx.request 都能承载
+  var MAX_BYTES = 1.5 * 1024 * 1024;
+  var COMPRESS_SECONDS = 12;
   var enhancing = { elder:false, family:false };
   var cache = { map:{}, ts:0 };
 
@@ -31,16 +38,99 @@
       clearTimeout(t._vt); t._vt=setTimeout(function(){ t.classList.remove('show'); },2800); return; }
     try{ alert(m); }catch(e){}
   }
-  /* 上传进度条：直接操作 #toast，不自动消失；done 后交回普通 toast 计时消失 */
   function progress(m){
     var t=$('#toast');
     if(t){ clearTimeout(t._vt); t.textContent=m; t.classList.add('show'); return true; }
     return false;
   }
   function clearProgress(){ var t=$('#toast'); if(t){ clearTimeout(t._vt); t.classList.remove('show'); } }
-  function uid(){
-    try{ var u=(global.CloudSync&&CloudSync.getUser&&CloudSync.getUser()); return (u&&u.id)||'u'; }
-    catch(e){ return 'u'; }
+
+  /* 发送前清理旧的媒体 data URL，避免 localStorage(5MB) 爆掉：
+     视频/照片各只保留最新一条内联数据，更早的替换为占位文字（云端仍有完整记录） */
+  function trimOldMedia(){
+    try{
+      var S=global.__NSW__&&__NSW__.getS&&__NSW__.getS();
+      var ch=S&&S.familyChat; if(!Array.isArray(ch)||!ch.length) return;
+      var lastV=-1, lastI=-1;
+      for(var i=0;i<ch.length;i++){
+        var x=ch[i]; if(!x) continue;
+        if(x.type==='video'&&typeof x.video==='string'&&x.video.indexOf('data:video/')===0) lastV=i;
+        if(typeof x.image==='string'&&x.image.indexOf('data:image/')===0) lastI=i;
+      }
+      for(var j=0;j<ch.length;j++){
+        var m=ch[j]; if(!m) continue;
+        if(m.type==='video'&&typeof m.video==='string'&&m.video.indexOf('data:video/')===0&&j!==lastV) m.video='[视频]';
+        if(typeof m.image==='string'&&m.image.indexOf('data:image/')===0&&j!==lastI) m.image='[照片]';
+      }
+    }catch(e){}
+  }
+
+  /* 压缩：用 <video>.captureStream + MediaRecorder 降码率重录前 12 秒（保留音频）。
+     失败/不支持时原样返回 File，由调用方按大小判断。 */
+  function compressVideo(file){
+    return new Promise(function(resolve){
+      var url=null, v=null, rec=null, stream=null, settled=false, timer=null;
+      function finish(blob){
+        if(settled) return; settled=true;
+        if(timer) clearTimeout(timer);
+        try{ if(v) v.pause(); }catch(e){}
+        try{ if(stream) stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){}
+        try{ if(rec&&rec.state!=='inactive') rec.stop(); }catch(e){}
+        try{ if(url) URL.revokeObjectURL(url); }catch(e){}
+        resolve(blob);
+      }
+      try{
+        if(!global.MediaRecorder || typeof MediaRecorder.isTypeSupported!=='function'){ resolve(file); return; }
+        var mime='';
+        var candidates=['video/mp4;codecs="avc1.42E01E,mp4a.40.2"','video/webm;codecs=vp8,opus','video/webm;codecs=vp8','video/webm'];
+        for(var i=0;i<candidates.length;i++){ if(MediaRecorder.isTypeSupported(candidates[i])){ mime=candidates[i]; break; } }
+        if(!mime){ resolve(file); return; }
+        url=URL.createObjectURL(file);
+        v=document.createElement('video');
+        v.src=url; v.playsInline=true; v.preload='auto'; v.muted=false;
+        timer=setTimeout(function(){ finish(file); },25000);
+        v.onerror=function(){ finish(file); };
+        v.onloadedmetadata=function(){
+          var dur=+v.duration;
+          if(!(dur>0)){ finish(file); return; }
+          var recDur=Math.min(dur,COMPRESS_SECONDS);
+          try{ stream=v.captureStream ? v.captureStream() : (v.mozCaptureStream&&v.mozCaptureStream()); }catch(e){}
+          if(!stream){ finish(file); return; }
+          try{
+            rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:220000,audioBitsPerSecond:24000});
+          }catch(e){ finish(file); return; }
+          var chunks=[];
+          rec.ondataavailable=function(e){ if(e.data&&e.data.size>0) chunks.push(e.data); };
+          rec.onerror=function(){ finish(file); };
+          rec.onstop=function(){
+            var blob=chunks.length?new Blob(chunks,{type:mime.split(';')[0]}):file;
+            finish(blob);
+          };
+          try{ v.currentTime=0; }catch(e){}
+          var p=v.play();
+          if(p&&typeof p.then==='function'){
+            p.then(function(){ try{ rec.start(300); }catch(e){ finish(file); }
+              setTimeout(function(){ try{ rec.stop(); }catch(e){} },Math.round(recDur*1000));
+            }).catch(function(){ finish(file); });
+          }else{
+            try{ rec.start(300); }catch(e){ finish(file); }
+            setTimeout(function(){ try{ rec.stop(); }catch(e){} },Math.round(recDur*1000));
+          }
+        };
+        v.load();
+      }catch(e){ finish(file); }
+    });
+  }
+
+  function blobToDataURL(blob){
+    return new Promise(function(resolve,reject){
+      try{
+        var fr=new FileReader();
+        fr.onload=function(){ resolve(String(fr.result||'')); };
+        fr.onerror=function(){ reject(new Error('读取视频失败')); };
+        fr.readAsDataURL(blob);
+      }catch(e){ reject(e); }
+    });
   }
 
   /* ---------- 发送视频 ---------- */
@@ -52,33 +142,32 @@
     return async function(e){
       var f=e.target.files&&e.target.files[0]; e.target.value='';
       if(!f) return;
-      if(!/^video\//.test(f.type)){ toast('请选一个视频文件'); return; }
-      if(f.size>MAX_BYTES){ toast('视频太大啦（云端上限约100MB），换个短一点的'); return; }
-      progress('视频收到啦，正在上传 0%…');
-      var lastPct=-1;
+      if(!/^video\//.test(f.type)&&!/\.(mp4|mov|m4v|webm|3gp)$/i.test(f.name||'')){ toast('请选一个视频文件'); return; }
       try{
-        if(!(global.CloudNSW&&CloudNSW.storageUploadRaw)) throw new Error('云端没连上，请检查网络');
-        var ext=((f.name.match(/\.(mp4|webm|mov|m4v|3gp)$/i)||[])[1]||'mp4').toLowerCase();
-        var ct={mp4:'video/mp4',m4v:'video/mp4',webm:'video/webm',mov:'video/quicktime','3gp':'video/3gpp'}[ext]||'video/mp4';
-        var key=CloudNSW.storageUserPath(uid(),'family/video-'+Date.now()+'-'+Math.floor(Math.random()*10000)+'.'+ext);
-        // v82：直接把 File 交给 XHR 流式上传，不读进内存（100MB 视频读 ArrayBuffer 会让老手机 OOM 闪退）
-        await CloudNSW.storageUploadRaw(key,f,ct,function(pct){
-          if(pct!==lastPct && (pct%10===0||pct===99)){ lastPct=pct; progress('视频上传中 '+pct+'%…'); }
-        });
+        var blob=f;
+        if(f.size>MAX_BYTES){
+          progress('视频有点大，正在压缩成短视频…');
+          blob=await compressVideo(f);
+        }
+        if(blob.size>MAX_BYTES){
+          toast('视频太大啦，请选 12 秒以内的短视频（约 1.5MB 内）'); return;
+        }
+        progress('视频处理好啦，正在发送…');
+        var dataUrl=await blobToDataURL(blob);
+        if(!dataUrl||dataUrl.indexOf('data:video/')!==0) throw new Error('视频格式不支持');
+        trimOldMedia();
         clearProgress();
-        // 复用 app.js 的发送函数：统一存本地 + 匿名RPC上云 + 未读计数 + 渲染
-        global.__NSW__.sendFamilyMessage(side,{type:'video',videoPath:key,image:'[视频]',text:'[视频]'});
+        // 复用 app.js 的发送函数：统一存本地 + 匿名RPC上云（ns_chat_append）+ 未读计数 + 渲染
+        global.__NSW__.sendFamilyMessage(side,{type:'video',video:dataUrl,image:'[视频]',text:'[视频]'});
         toast('视频发出去啦，家人打开就能看');
       }catch(err){
         clearProgress(); console.warn('[fam video]',err);
-        var m=(err&&err.message)||'请重试';
-        if(err&&err.code==='login_required') toast(m);
-        else toast('视频发送失败：'+m);
+        toast('视频发送失败：'+((err&&err.message)||'请重试'));
       }
     };
   }
 
-  /* ---------- 渲染增强：云端路径 -> 签名URL -> <img>/<video> ---------- */
+  /* ---------- 渲染增强：内联 data URL / 云端路径 -> <video>/<img> ---------- */
   async function getSigned(paths){
     if(!paths.length) return {};
     var fresh = (Date.now()-cache.ts<30000) && paths.every(function(p){ return !!cache.map[p]; });
@@ -109,18 +198,21 @@
   async function enhance(side){
     if(enhancing[side]) return; enhancing[side]=true;
     try{
-      if(!(global.CloudNSW&&CloudNSW.storageSignedUrls)) return;
       var body=$(CFG[side].body); if(!body) return;
       var rows=body.querySelectorAll('.fam-chat-row');
       var chat=(global.__NSW__&&__NSW__.getFamilyChat&&__NSW__.getFamilyChat())||[];
       var paths=[];
       chat.forEach(function(m){ if(m&&m.videoPath)paths.push(m.videoPath); if(m&&m.imagePath)paths.push(m.imagePath); });
-      if(!paths.length) return;
-      var map=await getSigned(paths);
+      var map={};
+      if(paths.length&&global.CloudNSW&&CloudNSW.storageSignedUrls){
+        try{ map=await getSigned(paths); }catch(e){}
+      }
       rows.forEach(function(row,i){
         if(row.getAttribute('data-nsw-done')) return;
         var m=chat[i]; if(!m) return;
-        if(m.type==='video'&&m.videoPath){
+        if(m.type==='video'&&typeof m.video==='string'&&m.video.indexOf('data:video/')===0){
+          swapMedia(row,'video',m.video); row.setAttribute('data-nsw-done','1');
+        }else if(m.type==='video'&&m.videoPath){
           if(map[m.videoPath]){ swapMedia(row,'video',map[m.videoPath]); row.setAttribute('data-nsw-done','1'); }
           else if(row.querySelector('.fam-bubble')) row.querySelector('.fam-bubble').textContent='🎬 视频（点开时加载失败，请检查网络）';
         }else if(m.imagePath&&m.image==='[照片]'){
@@ -147,7 +239,6 @@
       if(inp) inp.addEventListener('change',onVideoChosen(side),true);
       watch(side);
     });
-    // 兜底：进入页面/定时再刷一次，防止 MutationObserver 漏掉整包 innerHTML 替换
     document.addEventListener('click',function(e){
       var t=e.target; if(!t||!t.closest) return;
       if(t.closest('#el-family')) setTimeout(function(){ enhance('elder'); },300);
@@ -157,7 +248,6 @@
   }
 
   function ready(){
-    // 等 __NSW__ 就绪（app.js 超长 IIFE 若中途报错会拖慢暴露），最多等 ~9 秒
     if(global.__NSW__&&typeof global.__NSW__.sendFamilyMessage==='function'){ init(); return; }
     if(!ready._n) ready._n=0;
     if(++ready._n<30) setTimeout(ready,300);
@@ -165,5 +255,5 @@
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',ready);
   else ready();
 
-  global.FamilyVideo81={ enhance:function(){ enhance('elder'); enhance('family'); }, pick:pickVideo };
+  global.FamilyVideo81={ enhance:function(){ enhance('elder'); enhance('family'); }, pick:pickVideo, compress:compressVideo };
 })(window);

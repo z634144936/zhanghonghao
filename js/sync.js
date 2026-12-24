@@ -75,7 +75,7 @@ function slim(S){
     });
     if(Array.isArray(d.familyChat)) d.familyChat=d.familyChat.map(m=>{
       const x=Object.assign({},m);
-      if(x.type==='video'&&x.videoPath){ x.image='[视频]'; }
+      if(x.type==='video'&&(x.videoPath||x.video)){ x.image='[视频]'; if(x.video) x.video='[视频]'; }
       else if(x.image){ x.image='[照片]'; }
       return x;
     });
@@ -104,9 +104,11 @@ function mergeFamilyChat(a,b){
     if(m.image&&m.image!=='[照片]'&&(!prev.image||prev.image==='[照片]')) out.image=m.image;
     if(prev.imagePath&&!m.imagePath) out.imagePath=prev.imagePath;
     if(m.imagePath&&!prev.imagePath) out.imagePath=m.imagePath;
-    // v81：视频路径同样合并，避免整包 upsert 把对方发的视频抹掉
+    // v81/v83：视频路径与内联视频同样合并，避免整包 upsert 把对方发的视频抹掉
     if(prev.videoPath&&!m.videoPath) out.videoPath=prev.videoPath;
     if(m.videoPath&&!prev.videoPath) out.videoPath=m.videoPath;
+    if(prev.video&&(!m.video||m.video==='[视频]')) out.video=prev.video;
+    if(m.video&&m.video!=='[视频]'&&(!prev.video||prev.video==='[视频]')) out.video=m.video;
     map.set(k,out);
   }
   (Array.isArray(a)?a:[]).forEach(put);
