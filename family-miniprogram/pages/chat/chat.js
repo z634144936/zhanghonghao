@@ -1,12 +1,13 @@
-const { cloud, load, mutate, chatAppend } = require('../../utils/family-store')
+const { cloud, chatLoad, chatAppend, mutate } = require('../../utils/family-store')
 const { nowTime, msgId } = require('../../utils/util')
 
-/* v83：小程序 SDK 的 createMiniProgramFetch 明确不支持非字符串 body
-   （"暂不支持非字符串 body（ArrayBuffer/FormData 待补）"），
-   所以 cloud.storage.upload 在本小程序里必然抛错，图片/视频从来发不出去。
-   改为与长辈端 APK 一致的「压缩 + base64 data URL 内联 + 匿名 RPC 追加」通道，
-   不依赖登录 token、不依赖 storage；播放时把 data URL 写入本地用户目录再给 <video>。 */
-const MAX_INLINE = 1.5 * 1024 * 1024
+/* v84：与长辈端 APK 完全对称的匿名 RPC 消息通道。
+   - 发送：chatAppend(ns_chat_append) 单条追加，不依赖登录 token、不做整包 upsert
+     （整包写 4MB data URL 会失败/超时，还会覆盖另一端刚发的消息）。
+   - 读取：chatLoad(ns_chat_load) 与 APK 的 pullChat() 同源。
+   - 媒体：压缩后转 base64 data URL 内联；APK 端已统一转成 H.264/AAC MP4，
+     写入 wx.env.USER_DATA_PATH 后 <video> 在 iOS/Android 都能播。 */
+const MAX_INLINE = 4 * 1024 * 1024
 
 function abToBase64(ab) {
     const bytes = new Uint8Array(ab)
@@ -18,6 +19,8 @@ function abToBase64(ab) {
     return typeof btoa === 'function' ? btoa(bin) : wx.arrayBufferToBase64(ab)
 }
 
+/* 只保留最新一条内联视频/图片用于展示，更早的替换为占位文字，
+   避免一次拉取多条大 data URL 撑爆小程序内存（云端记录不受影响） */
 function trimOldMedia(chat) {
     let lastV = -1, lastI = -1
     chat.forEach((m, i) => {
@@ -42,6 +45,17 @@ function compressVideo(src) {
             fail: () => resolve(src),
         })
     })
+}
+
+/* 发送后轻量更新老人端未读角标（不带消息体，不覆盖对方消息） */
+async function bumpUnread() {
+    try {
+        await mutate((s) => {
+            s.familyUnread = Object.assign({}, s.familyUnread, { elder: ((s.familyUnread && s.familyUnread.elder) || 0) + 1 })
+            s.lastInteractionAt = new Date().toISOString()
+            return s
+        })
+    } catch (e) { /* 角标失败不影响消息送达 */ }
 }
 
 Page({
@@ -72,7 +86,7 @@ Page({
     onHide() { this.stopPolling() },
     onUnload() { this.stopPolling() },
 
-    /* v60：聊天页停留期间每 5 秒静默拉一次云端，APK/老人端发来的消息不用退出重进 */
+    /* v60：聊天页停留期间每 5 秒静默拉一次云端 */
     startPolling() {
         this.stopPolling()
         this._pollTimer = setInterval(() => {
@@ -88,8 +102,8 @@ Page({
         this._loading = true
         if (!quiet) this.setData({ loading: true, loadError: '' })
         try {
-            const s = (await load()) || {}
-            const chat = Array.isArray(s.familyChat) ? s.familyChat : []
+            const raw = await chatLoad()
+            const chat = trimOldMedia(Array.isArray(raw) ? raw : [])
             // 兼容历史云端路径（imagePath/videoPath）
             const pathSet = {}
             chat.forEach(m => {
@@ -119,19 +133,21 @@ Page({
                     image = signedMap[m.imagePath]
                 }
                 let video = ''
-                if (m.videoPath && signedMap[m.videoPath]) {
-                    video = signedMap[m.videoPath]
-                } else if (m.video && m.video.indexOf('data:video/') === 0) {
-                    // data URL 写入本地用户目录，<video> 才能播放
-                    const isMp4 = m.video.indexOf('data:video/mp4') === 0
-                    const fp = dir + '/nsv-' + String(m.id || 'x').replace(/[^A-Za-z0-9_-]/g, '') + (isMp4 ? '.mp4' : '.webm')
+                const isInlineWebm = !!(m.video && m.video.indexOf('data:video/webm') === 0)
+                if (m.video && m.video.indexOf('data:video/') === 0) {
+                    const isMp4 = !isInlineWebm
+                    const ext = isMp4 ? '.mp4' : '.webm'
+                    const fp = dir + '/nsv-' + String(m.id || 'x').replace(/[^A-Za-z0-9_-]/g, '') + ext
                     try {
                         const b64 = m.video.slice(m.video.indexOf(',') + 1)
+                        try { fs.unlinkSync(fp) } catch (e) {}
                         fs.writeFileSync(fp, b64, 'base64')
                         video = fp
                     } catch (e) {
                         console.error('[chat] 视频落盘失败', e)
                     }
+                } else if (m.videoPath && signedMap[m.videoPath]) {
+                    video = signedMap[m.videoPath]
                 }
                 return {
                     id: m.id || msgId(),
@@ -141,6 +157,7 @@ Page({
                     text: m.text || '',
                     image,
                     video,
+                    videoUnsupported: !!(m.type === 'video' && isInlineWebm && video && !video.startsWith('http')),
                     time: m.time || '',
                 }
             })
@@ -154,7 +171,7 @@ Page({
 
     onInput(e) { this.setData({ input: e.detail.value }) },
 
-    /* 发送文字：写入共享 familyChat，老人端下次同步即可看到 */
+    /* 发送文字：匿名 RPC 追加，与 APK 完全同源 */
     async sendText() {
         const text = (this.data.input || '').trim()
         if (!text || this.data.sending) return
@@ -164,15 +181,9 @@ Page({
             text: text, image: '', time: nowTime(), read: false,
         }
         try {
-            await mutate((s) => {
-                s.familyChat = Array.isArray(s.familyChat) ? s.familyChat : []
-                s.familyChat.push(msg)
-                if (s.familyChat.length > 60) s.familyChat = s.familyChat.slice(-60)
-                s.familyUnread = Object.assign({}, s.familyUnread, { elder: ((s.familyUnread && s.familyUnread.elder) || 0) + 1 })
-                s.lastInteractionAt = new Date().toISOString()
-                return s
-            })
+            await chatAppend(msg)
             this.setData({ input: '' })
+            await bumpUnread()
             await this.loadMessages()
         } catch (e) {
             wx.showToast({ title: (e && e.message) || '发送失败', icon: 'none' })
@@ -193,7 +204,7 @@ Page({
         })
         if (!picked) return
         this.setData({ sending: true })
-        wx.showLoading({ title: '发送中…' })
+        wx.showLoading({ title: '发送中…', mask: true })
         try {
             let filePath = picked.tempFilePath
             const fs = wx.getFileSystemManager()
@@ -215,16 +226,8 @@ Page({
                 text: '[照片]', image: dataUrl,
                 time: nowTime(), read: false,
             }
-            const s = (await load()) || {}
-            const chat = trimOldMedia(Array.isArray(s.familyChat) ? s.familyChat : [])
-            chat.push(msg)
-            if (chat.length > 60) chat.splice(0, chat.length - 60)
             await chatAppend(msg)
-            await mutate((st) => {
-                st.familyChat = trimOldMedia(chat)
-                st.lastInteractionAt = new Date().toISOString()
-                return st
-            })
+            await bumpUnread()
             await this.loadMessages()
         } catch (e) {
             wx.showToast({ title: (e && e.message) || '图片发送失败', icon: 'none' })
@@ -240,7 +243,7 @@ Page({
         const picked = await new Promise(resolve => {
             wx.chooseMedia({
                 count: 1, mediaType: ['video'], sourceType: ['album', 'camera'],
-                maxDuration: 20, compressed: true,
+                maxDuration: 15, compressed: true,
                 success: (res) => resolve(res.tempFiles && res.tempFiles[0]),
                 fail: () => resolve(null),
             })
@@ -253,11 +256,12 @@ Page({
             const fs = wx.getFileSystemManager()
             let ab = fs.readFileSync(filePath)
             if (ab.byteLength > MAX_INLINE) {
+                wx.showLoading({ title: '正在压缩视频…', mask: true })
                 filePath = await compressVideo(filePath)
                 ab = fs.readFileSync(filePath)
             }
             if (ab.byteLength > MAX_INLINE) {
-                wx.showToast({ title: '视频太长啦，请选 20 秒以内的短视频', icon: 'none' })
+                wx.showToast({ title: '视频太长啦，请选 15 秒以内的短视频', icon: 'none' })
                 return
             }
             const lower = filePath.toLowerCase()
@@ -268,16 +272,8 @@ Page({
                 text: '[视频]', image: '[视频]', video: dataUrl,
                 time: nowTime(), read: false,
             }
-            const s = (await load()) || {}
-            const chat = trimOldMedia(Array.isArray(s.familyChat) ? s.familyChat : [])
-            chat.push(msg)
-            if (chat.length > 60) chat.splice(0, chat.length - 60)
             await chatAppend(msg)
-            await mutate((st) => {
-                st.familyChat = trimOldMedia(chat)
-                st.lastInteractionAt = new Date().toISOString()
-                return st
-            })
+            await bumpUnread()
             await this.loadMessages()
         } catch (e) {
             wx.showToast({ title: (e && e.message) || '视频发送失败', icon: 'none' })

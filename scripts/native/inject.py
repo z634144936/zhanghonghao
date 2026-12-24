@@ -79,6 +79,14 @@ def main():
                 f.write(open(ra_src, encoding='utf-8').read())
             print('plugin copied:', ra_dst)
 
+    # v84：视频转码插件（WebM/VP8 -> H.264/AAC MP4），解决 iOS 小程序 <video> 不兼容 WebM 黑屏
+    vt_src = 'scripts/native/VideoTranscode.java'
+    if os.path.exists(vt_src):
+        vt_dst = os.path.join(os.path.dirname(dst), 'VideoTranscode.java')
+        with open(vt_dst, 'w', encoding='utf-8') as f:
+            f.write(open(vt_src, encoding='utf-8').read())
+        print('plugin copied:', vt_dst)
+
     # 2) 生成 MainActivity（Capacitor 5：registerPlugin 必须在 super.onCreate 之前）
     main = 'android/app/src/main/java/%s/MainActivity.java' % pkg_path
     java_root = 'android/app/src/main/java'
@@ -104,6 +112,7 @@ def main():
         'import com.nuansunwa.plugin.OtaDownloader;\n' +
         'import com.nuansunwa.plugin.LiteInstaller;\n' +
         'import com.nuansunwa.plugin.ReminderAlarm;\n' +
+        'import com.nuansunwa.plugin.VideoTranscode;\n' +
         'import ee.forgr.capacitor_updater.CapacitorUpdaterPlugin;\n\n' +
         'public class MainActivity extends BridgeActivity {\n' +
         '    private static final int MIC_PERM_REQ = 2007;\n' +
@@ -114,6 +123,7 @@ def main():
         '        registerPlugin(OtaDownloader.class);\n' +
         '        registerPlugin(LiteInstaller.class);\n' +
         '        registerPlugin(ReminderAlarm.class);\n' +
+        '        registerPlugin(VideoTranscode.class);\n' +
         '        registerPlugin(CapacitorUpdaterPlugin.class);\n' +
         '        super.onCreate(savedInstanceState);\n' +
         '        try {\n' +

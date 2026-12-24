@@ -82,7 +82,14 @@
       try{
         if(!global.MediaRecorder || typeof MediaRecorder.isTypeSupported!=='function'){ resolve(file); return; }
         var mime='';
-        var candidates=['video/mp4;codecs="avc1.42E01E,mp4a.40.2"','video/webm;codecs=vp8,opus','video/webm;codecs=vp8','video/webm'];
+        // v84：优先尝试 MP4/H.264（小程序 iOS/Android 全支持），实在不支持才退 WebM 再交原生转码
+        var candidates=[
+          'video/mp4;codecs="avc1.42E01E,mp4a.40.2"',
+          'video/mp4;codecs="avc1.42E01E"',
+          'video/mp4;codecs=avc1.42E01E',
+          'video/mp4',
+          'video/webm;codecs=vp8,opus','video/webm;codecs=vp8','video/webm'
+        ];
         for(var i=0;i<candidates.length;i++){ if(MediaRecorder.isTypeSupported(candidates[i])){ mime=candidates[i]; break; } }
         if(!mime){ resolve(file); return; }
         url=URL.createObjectURL(file);
@@ -133,6 +140,22 @@
     });
   }
 
+  /* v84：非 MP4(如 WebM/VP8) 一律交原生 MediaCodec 转码成 H.264/AAC MP4，
+     否则 iOS 微信小程序 <video> 解码不了会黑屏。 */
+  async function ensureMp4(blob){
+    var ct=(blob&&blob.type||'').toLowerCase();
+    if(ct.indexOf('video/mp4')>=0) return await blobToDataURL(blob);
+    if(!(global.Capacitor&&typeof global.Capacitor.nativePromise==='function')){
+      return await blobToDataURL(blob);
+    }
+    var du=await blobToDataURL(blob);
+    var b64=du.slice(du.indexOf(',')+1);
+    progress('正在转成通用视频格式…');
+    var res=await global.Capacitor.nativePromise('VideoTranscode','transcode',{base64:b64});
+    if(!res||!res.base64) throw new Error('视频转码失败');
+    return 'data:video/mp4;base64,'+res.base64;
+  }
+
   /* ---------- 发送视频 ---------- */
   function pickVideo(side){
     var inp=$(CFG[side].input); if(!inp){ toast('这个页面暂时发不了视频'); return; }
@@ -144,17 +167,23 @@
       if(!f) return;
       if(!/^video\//.test(f.type)&&!/\.(mp4|mov|m4v|webm|3gp)$/i.test(f.name||'')){ toast('请选一个视频文件'); return; }
       try{
-        var blob=f;
-        if(f.size>MAX_BYTES){
+        var isMp4=(f.type||'').toLowerCase().indexOf('video/mp4')>=0||/\.mp4$/i.test(f.name||'');
+        var dataUrl='';
+        if(isMp4&&f.size<=MAX_BYTES){
+          // 原本就是小 MP4：零转码直发，最快且完整保留声音
+          dataUrl=await blobToDataURL(f);
+        }else{
           progress('视频有点大，正在压缩成短视频…');
-          blob=await compressVideo(f);
+          var blob=await compressVideo(f);
+          if(blob.size>MAX_BYTES*2){
+            toast('视频太长啦，请选 12 秒以内的短视频'); return;
+          }
+          dataUrl=await ensureMp4(blob);
         }
-        if(blob.size>MAX_BYTES){
-          toast('视频太大啦，请选 12 秒以内的短视频（约 1.5MB 内）'); return;
+        if(!dataUrl||dataUrl.indexOf('data:video/mp4')!==0){
+          throw new Error('视频格式转换失败，请换一个 MP4 短视频');
         }
         progress('视频处理好啦，正在发送…');
-        var dataUrl=await blobToDataURL(blob);
-        if(!dataUrl||dataUrl.indexOf('data:video/')!==0) throw new Error('视频格式不支持');
         trimOldMedia();
         clearProgress();
         // 复用 app.js 的发送函数：统一存本地 + 匿名RPC上云（ns_chat_append）+ 未读计数 + 渲染

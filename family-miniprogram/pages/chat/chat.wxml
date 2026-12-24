@@ -1,0 +1,38 @@
+<view class="page">
+
+  <view wx:if="{{authState === 'checking'}}" class="state-box">
+    <text class="state-text">正在检查登录状态…</text>
+  </view>
+  <login-panel wx:elif="{{authState === 'signed-out'}}" bind:signedin="onSignedIn" />
+
+  <block wx:else>
+    <view class="tip-bar">和家里的老人说话，消息会同步到老人端的 app 上</view>
+
+    <scroll-view class="msg-list" scroll-y scroll-into-view="{{scrollKey}}" enhanced>
+      <view wx:if="{{loading}}" class="state-box"><text class="state-text">加载中…</text></view>
+      <view wx:elif="{{messages.length === 0}}" class="state-box">
+        <text class="state-text">还没有消息，给老人发第一句吧～</text>
+      </view>
+      <view wx:else class="msg-wrap">
+        <view wx:for="{{messages}}" wx:key="id" id="msg-{{index}}" class="msg-row {{item.mine ? 'mine' : 'theirs'}}">
+          <text class="msg-who">{{item.mine ? '我' : '老人'}} · {{item.time}}</text>
+          <image wx:if="{{item.type === 'photo' && item.image}}" class="msg-photo" src="{{item.image}}" mode="widthFix" bindtap="previewImage" data-url="{{item.image}}" />
+          <view wx:elif="{{item.type === 'photo'}}" class="bubble bubble-photo">📷 照片</view>
+          <video wx:elif="{{item.type === 'video' && item.video && !item.videoUnsupported}}" class="msg-video" src="{{item.video}}" controls play-btn-position="center" object-fit="contain" />
+          <view wx:elif="{{item.type === 'video' && item.videoUnsupported}}" class="bubble bubble-photo">🎬 旧格式视频（iOS 不支持），请让老人端用新版重发</view>
+          <view wx:elif="{{item.type === 'video'}}" class="bubble bubble-photo">🎬 视频（加载中…）</view>
+          <view wx:else class="bubble">{{item.text}}</view>
+        </view>
+      </view>
+    </scroll-view>
+
+    <view wx:if="{{loadError}}" class="state-box"><text class="state-text">{{loadError}}</text><view class="state-btn" bindtap="retry">重试</view></view>
+
+    <view class="input-bar">
+      <view class="icon-btn" bindtap="sendImage">📷</view>
+      <view class="icon-btn" bindtap="sendVideo">🎬</view>
+      <input class="msg-input" value="{{input}}" bindinput="onInput" bindconfirm="sendText" placeholder="说点什么…" confirm-type="send" />
+      <view class="send-btn {{sending ? 'send-disabled' : ''}}" bindtap="sendText">发送</view>
+    </view>
+  </block>
+</view>

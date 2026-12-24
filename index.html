@@ -804,7 +804,7 @@ body.native-full #el-goldminer .game-tools,body.native-full #el-match3 .game-too
    ============================================================ */
 (function(global){
 'use strict';
-var BUILD='v83 · 2026-12-23 · 双端视频改走匿名RPC内联通道：小程序SDK不支持ArrayBuffer上传+storage匿名401，两端统一压缩+base64内联，不依赖登录token/storage，彻底打通互通';
+var BUILD='v84 · 2026-12-24 · 视频统一转H.264 MP4：新增原生VideoTranscode插件(MediaCodec+MediaMuxer)解决iOS小程序播WebM黑屏；小程序改单条匿名RPC追加+4MB上限，两端视频真正互通';
 // v56：所有版本号水印统一从 BUILD 自动派生，杜绝"启动页新版本/主界面旧版本"打架
 try{
   var _b=BUILD.split(' · '), _short=_b[0]+' · '+(_b[1]||'').slice(5); // v56 · 12-14
@@ -1020,7 +1020,7 @@ ${l.stack}`)}else c=(_o$stack=o===null||o===void 0?void 0:o.stack)!==null&&_o$st
      一键求助 / 紧急联系人）——替换 v74、v76（不可并存，避免同按钮双拦截），必须先于 app.js 加载 -->
 <script src="js/ui-overlay-v78.js?v=112"></script>
 <!-- v81：家人消息发视频 + 云端图片/视频播放（自包含，捕获拦截+渲染增强，必须先于 app.js 加载） -->
-<script src="js/family-video-v81.js?v=117"></script>
+<script src="js/family-video-v81.js?v=118"></script>
 <script src="js/app.js?v=113"></script>
 <script>
 /* ===== v58 障碍格样式守卫（终极兜底，专治真机WebView强缓存）：
