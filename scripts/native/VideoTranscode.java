@@ -286,8 +286,9 @@ public class VideoTranscode extends Plugin {
                                     try { pcmEnc = adec.getOutputFormat().getInteger(MediaFormat.KEY_PCM_ENCODING); } catch (Throwable ignore) {}
                                     if (pcmEnc == AudioFormat.ENCODING_PCM_FLOAT) {
                                         src.limit(src.position() + aInfo.size);
-                                        java.nio.FloatBuffer fb = src.asFloatBuffer();
-                                        fb.order(ByteOrder.LITTLE_ENDIAN);
+                                        ByteBuffer fbBytes = src.duplicate();
+                                        fbBytes.order(ByteOrder.LITTLE_ENDIAN);
+                                        java.nio.FloatBuffer fb = fbBytes.asFloatBuffer();
                                         int n = Math.min(aInfo.size / 4, dst.capacity() / 2);
                                         for (int k = 0; k < n; k++) {
                                             float s = fb.get();
