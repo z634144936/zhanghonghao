@@ -20,8 +20,15 @@
           <view wx:elif="{{item.type === 'photo'}}" class="bubble bubble-photo">📷 照片</view>
           <video wx:elif="{{item.type === 'video' && item.video && !item.videoUnsupported}}" class="msg-video" src="{{item.video}}" controls play-btn-position="center" object-fit="contain" />
           <view wx:elif="{{item.type === 'video' && item.videoUnsupported}}" class="bubble bubble-photo">🎬 旧格式视频（iOS 不支持），请让老人端用新版重发</view>
+          <view wx:elif="{{item.type === 'video' && item.videoExpired}}" class="bubble bubble-photo">🎬 历史视频已清理，请让老人重发一条</view>
           <view wx:elif="{{item.type === 'video'}}" class="bubble bubble-photo">🎬 视频（加载中…）</view>
-          <view wx:else class="bubble">{{item.text}}</view>
+          <view wx:else>
+            <view class="bubble">{{item.text}}</view>
+            <view wx:if="{{item.location}}" class="loc-card" bindtap="openLocation" data-lat="{{item.location.lat}}" data-lng="{{item.location.lng}}">
+              <view class="loc-title">📍 老人求助位置（点开地图）</view>
+              <view class="loc-coord">纬度 {{item.location.lat}} · 经度 {{item.location.lng}}</view>
+            </view>
+          </view>
         </view>
       </view>
     </scroll-view>

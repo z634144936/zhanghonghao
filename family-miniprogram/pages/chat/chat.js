@@ -149,15 +149,31 @@ Page({
                 } else if (m.videoPath && signedMap[m.videoPath]) {
                     video = signedMap[m.videoPath]
                 }
+                // v85：解析 SOS 求助消息里的经纬度（腾讯地图 GCJ-02），显示可点击位置卡片
+                let location = null
+                const rawText = m.text || ''
+                const locMatch = rawText.match(/纬度\s*(\d+\.\d+)[，,]\s*经度\s*(\d+\.\d+)/)
+                    || rawText.match(/coord:(\d+\.\d+),(\d+\.\d+)/)
+                if (locMatch) {
+                    location = {
+                        lat: parseFloat(locMatch[1]),
+                        lng: parseFloat(locMatch[2]),
+                    }
+                    // 位置单独用地图卡片展示，正文不再刷一长串坐标链接
+                    rawText = rawText.replace(/（📍\s*位置：[^）]*）/, '').trim()
+                }
                 return {
                     id: m.id || msgId(),
                     from: m.from,
                     mine: m.from === 'family',
                     type: m.type || 'text',
-                    text: m.text || '',
+                    text: rawText,
                     image,
                     video,
+                    location,
                     videoUnsupported: !!(m.type === 'video' && isInlineWebm && video && !video.startsWith('http')),
+                    // v85：trimOldMedia 裁掉的历史视频不再一直显示「加载中…」
+                    videoExpired: !!(m.type === 'video' && !video && !isInlineWebm),
                     time: m.time || '',
                 }
             })
@@ -286,6 +302,20 @@ Page({
     previewImage(e) {
         const url = e.currentTarget.dataset.url
         if (url) wx.previewImage({ urls: [url], current: url })
+    },
+
+    /* v85：点击求助位置卡片，用微信内置腾讯地图打开（GCJ-02 坐标，合规地图源） */
+    openLocation(e) {
+        const lat = Number(e.currentTarget.dataset.lat)
+        const lng = Number(e.currentTarget.dataset.lng)
+        if (!isFinite(lat) || !isFinite(lng)) return
+        wx.openLocation({
+            latitude: lat,
+            longitude: lng,
+            name: '老人求助位置',
+            address: '老人发来的求助定位',
+            scale: 16,
+        })
     },
 
     onSignedIn() { getApp().resetSession(); this.onShow() },

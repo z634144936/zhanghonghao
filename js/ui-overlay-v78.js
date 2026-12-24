@@ -532,7 +532,8 @@
     if (o.activity.length > 30) o.activity = o.activity.slice(0, 30);
     writeStore(o);
     try { if (global.CloudSync && typeof global.CloudSync.pushChatMsg === 'function') global.CloudSync.pushChatMsg(msg); } catch (e) {}
-    buzz(); close(); toast('已把求助和位置发给子女 ❤️');
+    buzz(); close();
+    toast(/纬度\s*\d/.test(loc) ? '已把求助和位置发给子女 ❤️' : '已发出求助，位置暂未获取，请尽快电话联系子女');
   }
   function openPhoneInput() {
     var ui = openLayer('紧急联系人', '📞');

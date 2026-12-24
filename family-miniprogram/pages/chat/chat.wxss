@@ -22,6 +22,15 @@
 .bubble-photo { background: #f5ede3; color: #a85a10; }
 .msg-photo { width: 360rpx; border-radius: 16rpx; }
 .msg-video { width: 420rpx; max-width: 100%; border-radius: 16rpx; background: #000; }
+.loc-card {
+    margin-top: 12rpx;
+    background: #fff5e8;
+    border: 2rpx solid #f0b878;
+    border-radius: 16rpx;
+    padding: 18rpx 24rpx;
+}
+.loc-title { font-size: 28rpx; font-weight: 700; color: #c05a12; }
+.loc-coord { font-size: 22rpx; color: #a85a10; margin-top: 6rpx; }
 
 .input-bar {
     display: flex;

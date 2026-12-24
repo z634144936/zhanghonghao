@@ -1561,7 +1561,11 @@ function renderFamilyChat(side){
     }else if(m.type==='voice'){
       inner=`<button class="fam-voice" data-voice="${esc(m.text||'')}" title="点一下听">🎤 ${esc(m.text||'语音')}</button>`;
     }else{
-      inner=`<div class="fam-bubble">${esc(m.text||'')}</div>`;
+      let txt=esc(m.text||'');
+      // v85：SOS 位置紧凑显示成可点击地图卡片（腾讯地图 GCJ-02）
+      txt=txt.replace(/（📍 位置：纬度 ([\d.]+)，经度 ([\d.]+)，点开地图：https:\/\/apis\.map\.qq\.com\/uri\/v1\/marker\?[^）]*）/g,
+        '<a class="fam-maplink" href="https://apis.map.qq.com/uri/v1/marker?marker=coord:$1,$2;title:老人求助位置" target="_system">📍 老人位置：纬度 $1，经度 $2（点开地图）</a>');
+      inner=`<div class="fam-bubble">${txt}</div>`;
     }
     const who=mine?'我':(m.from==='elder'?S.call:'子女');
     row.innerHTML=`<div class="fam-msgmeta">${esc(who)} · ${esc(m.time||'')}</div>${inner}`;

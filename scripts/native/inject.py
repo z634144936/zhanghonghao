@@ -87,6 +87,14 @@ def main():
             f.write(open(vt_src, encoding='utf-8').read())
         print('plugin copied:', vt_dst)
 
+    # v85：自写定位插件，替代 APK 里从未注册过的 window.Geolocation，SOS 求助必须附带真实位置
+    lf_src = 'scripts/native/LocationFix.java'
+    if os.path.exists(lf_src):
+        lf_dst = os.path.join(os.path.dirname(dst), 'LocationFix.java')
+        with open(lf_dst, 'w', encoding='utf-8') as f:
+            f.write(open(lf_src, encoding='utf-8').read())
+        print('plugin copied:', lf_dst)
+
     # 2) 生成 MainActivity（Capacitor 5：registerPlugin 必须在 super.onCreate 之前）
     main = 'android/app/src/main/java/%s/MainActivity.java' % pkg_path
     java_root = 'android/app/src/main/java'
@@ -113,6 +121,7 @@ def main():
         'import com.nuansunwa.plugin.LiteInstaller;\n' +
         'import com.nuansunwa.plugin.ReminderAlarm;\n' +
         'import com.nuansunwa.plugin.VideoTranscode;\n' +
+        'import com.nuansunwa.plugin.LocationFix;\n' +
         'import ee.forgr.capacitor_updater.CapacitorUpdaterPlugin;\n\n' +
         'public class MainActivity extends BridgeActivity {\n' +
         '    private static final int MIC_PERM_REQ = 2007;\n' +
@@ -124,6 +133,7 @@ def main():
         '        registerPlugin(LiteInstaller.class);\n' +
         '        registerPlugin(ReminderAlarm.class);\n' +
         '        registerPlugin(VideoTranscode.class);\n' +
+        '        registerPlugin(LocationFix.class);\n' +
         '        registerPlugin(CapacitorUpdaterPlugin.class);\n' +
         '        super.onCreate(savedInstanceState);\n' +
         '        try {\n' +

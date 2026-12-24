@@ -94,18 +94,60 @@ async function scheduleReminders(reminders){
   }catch(e){ console.warn('[apk] schedule reminders',e); return false; }
 }
 
-/* ---------- 定位：一键求助附带当前位置 ---------- */
-async function currentLocation(){
-  if(!inCapacitor()||!global.Geolocation) return null;
+/* ---------- 定位：一键求助附带当前位置（v85 自写原生 LocationFix） ----------
+   真因：APK 未打包 @capacitor/geolocation 的 web 绑定，global.Geolocation 恒 undefined，
+   旧 currentLocation() 永远返回 null，导致所有 SOS 消息都没有位置。
+   现在直接走 Capacitor.nativePromise('LocationFix','getLocation')，与 ReminderAlarm 同源。 */
+function mapUrlFor(lat,lon){
+  // 腾讯地图 URI（合规地图源，GCJ-02 坐标，与小程序 wx.openLocation 一致）
+  return `https://apis.map.qq.com/uri/v1/marker?marker=coord:${lat},${lon};title:老人求助位置`;
+}
+function readSavedGeo(){
   try{
-    const p=await global.Geolocation.getCurrentPosition({enableHighAccuracy:false,timeout:8000});
-    return {lat:p.coords.latitude,lon:p.coords.longitude};
-  }catch(e){ return null; }
+    const raw=global.localStorage&&localStorage.getItem('nuanSunWa');
+    if(raw){
+      const st=JSON.parse(raw);
+      if(st&&st.geo&&typeof st.geo.lat==='number'&&typeof st.geo.lon==='number') return st.geo;
+    }
+  }catch(e){}
+  return null;
+}
+async function getLocationFix(){
+  let fix=null, source='native';
+  if(inCapacitor()&&global.Capacitor&&typeof global.Capacitor.nativePromise==='function'){
+    try{
+      const r=await global.Capacitor.nativePromise('LocationFix','getLocation',{});
+      if(r&&r.ok&&typeof r.lat==='number'&&typeof r.lon==='number'){
+        fix={lat:r.lat,lon:r.lon,accuracy:r.accuracy,provider:r.provider,source:'LocationFix'};
+      }
+    }catch(e){ /* 原生失败再走兜底 */ }
+  }
+  if(!fix&&inCapacitor()&&global.Geolocation&&typeof global.Geolocation.getCurrentPosition==='function'){
+    try{
+      const p=await global.Geolocation.getCurrentPosition({enableHighAccuracy:false,timeout:8000});
+      if(p&&p.coords) fix={lat:p.coords.latitude,lon:p.coords.longitude,source:'Geolocation'};
+    }catch(e){}
+  }
+  if(!fix){
+    const g=readSavedGeo();
+    if(g){ fix={lat:g.lat,lon:g.lon,accuracy:0,provider:'saved',source:'savedGeo'}; source='saved'; }
+  }
+  if(!fix) return {ok:false,text:'（📍 暂未获取到位置，请立即拨打电话核实）',mapUrl:''};
+  const lat=Number(fix.lat).toFixed(6), lon=Number(fix.lon).toFixed(6);
+  const mapUrl=mapUrlFor(lat,lon);
+  return {
+    ok:true, lat:Number(lat), lon:Number(lon), accuracy:fix.accuracy||0,
+    provider:fix.provider||'', source:fix.source||source, mapUrl,
+    text:`（📍 位置：纬度 ${lat}，经度 ${lon}，点开地图：${mapUrl}）`
+  };
+}
+async function currentLocation(){
+  const f=await getLocationFix();
+  return f.ok?{lat:f.lat,lon:f.lon,accuracy:f.accuracy,provider:f.provider,source:f.source}:null;
 }
 async function sosWithLocation(){
-  const loc=await currentLocation();
-  if(!loc) return '';
-  return `（我的位置：https://uri.amap.com/marker?position=${loc.lon},${loc.lat}）`;
+  const f=await getLocationFix();
+  return f.text||'';
 }
 
 /* ---------- 未互动预警：超过 N 小时无互动，给子女端标记 ---------- */
@@ -152,5 +194,5 @@ async function init(){
   }
 }
 
-global.APK={inCapacitor,pushScreen,handleBack,scheduleReminders,currentLocation,sosWithLocation,checkSilence,init};
+global.APK={inCapacitor,pushScreen,handleBack,scheduleReminders,currentLocation,getLocationFix,sosWithLocation,checkSilence,init};
 })(window);
