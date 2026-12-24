@@ -19,6 +19,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -283,10 +284,12 @@ public class VideoTranscode extends Plugin {
                                 if (src != null && aInfo.size > 0) {
                                     int pcmEnc = 0;
                                     try { pcmEnc = adec.getOutputFormat().getInteger(MediaFormat.KEY_PCM_ENCODING); } catch (Throwable ignore) {}
-                                    if (pcmEnc == AudioFormat.ENCODING_PCM_FLOAT && src instanceof java.nio.FloatBuffer) {
-                                        java.nio.FloatBuffer fb = (java.nio.FloatBuffer) src;
-                                        int n = aInfo.size / 4;
-                                        for (int k = 0; k < n && dst.remaining() >= 2; k++) {
+                                    if (pcmEnc == AudioFormat.ENCODING_PCM_FLOAT) {
+                                        src.limit(src.position() + aInfo.size);
+                                        java.nio.FloatBuffer fb = src.asFloatBuffer();
+                                        fb.order(ByteOrder.LITTLE_ENDIAN);
+                                        int n = Math.min(aInfo.size / 4, dst.capacity() / 2);
+                                        for (int k = 0; k < n; k++) {
                                             float s = fb.get();
                                             if (s > 1f) s = 1f; else if (s < -1f) s = -1f;
                                             dst.putShort((short) (s * 32767f));
