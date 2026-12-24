@@ -51,7 +51,14 @@ jobs:
         run: npx cap sync android
 
       - name: 构建 APK（debug 可安装版）
-        run: cd android && chmod +x ./gradlew && ./gradlew assembleDebug
+        run: |
+          cd android && chmod +x ./gradlew
+          ./gradlew assembleDebug > /tmp/ns_build.log 2>&1 || true
+          cat /tmp/ns_build.log
+          if ! grep -q "BUILD SUCCESSFUL" /tmp/ns_build.log; then
+            grep -E "^e:|FAILURE:|Execution failed|What went wrong" /tmp/ns_build.log | head -30 | sed 's/^/::error::/'
+            exit 1
+          fi
 
       - name: 重命名 APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk nuansunwa.apk
