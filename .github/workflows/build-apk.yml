@@ -56,9 +56,19 @@ jobs:
           ./gradlew assembleDebug > /tmp/ns_build.log 2>&1 || true
           cat /tmp/ns_build.log
           if ! grep -q "BUILD SUCCESSFUL" /tmp/ns_build.log; then
-            grep -E "^e:|FAILURE:|Execution failed|What went wrong" /tmp/ns_build.log | head -30 | sed 's/^/::error::/'
+            grep -i -E "error:|cannot find|incompatible|VideoTranscode|MainActivity" /tmp/ns_build.log | head -40 | sed 's/^/::error::/'
             exit 1
           fi
+
+      - name: 失败日志落盘（临时调试）
+        if: failure()
+        run: |
+          cp /tmp/ns_build.log ota/ci-failure.log || true
+          git config user.name "nuansunwa-bot"
+          git config user.email "bot@local.dev"
+          git add -f ota/ci-failure.log
+          git commit -m "debug: ci failure log [skip ci]" || true
+          git push origin HEAD:${{ github.ref_name }} || true
 
       - name: 重命名 APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk nuansunwa.apk
