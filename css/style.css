@@ -554,6 +554,12 @@ textarea.big-input{resize:vertical;min-height:70px;line-height:1.4;font-family:i
 .ns-illu-img{display:block;width:100%;max-width:320px;height:auto;border-radius:14px;border:2px solid #FFF7EC;box-shadow:0 4px 14px rgba(90,60,30,.16);cursor:pointer;-webkit-tap-highlight-color:transparent}
 .ns-illu-cap{margin-top:8px;font-size:13px;line-height:1.5;color:var(--brown2);font-weight:700;display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap}
 .ns-illu-badge{display:inline-block;background:#FFF0D9;color:#B96A2E;border-radius:10px;padding:2px 7px;font-size:12px;font-weight:800;flex-shrink:0}
+/* v87：聊天问答真实照片卡（本地实拍兜底 + 原生实时搜图升级） */
+.ns-real-photo-card{margin-top:12px;padding-top:11px;border-top:1px dashed rgba(168,113,75,.35)}
+.ns-real-photo-img{display:block;width:100%;max-width:320px;height:auto;border-radius:14px;border:2px solid #FFF7EC;box-shadow:0 4px 14px rgba(90,60,30,.16);cursor:pointer;-webkit-tap-highlight-color:transparent;background:#F2E6D8}
+.ns-real-photo-foot{margin-top:8px;font-size:13px;line-height:1.5;color:var(--brown2);font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ns-real-photo-badge{display:inline-block;background:#FFF0D9;color:#B96A2E;border-radius:10px;padding:2px 7px;font-size:12px;font-weight:800;flex-shrink:0}
+.ns-real-photo-next:active{transform:scale(.94);background:#EFD8BB}
 
 /* ============ 家人双向消息（长辈端 ⇄ 子女端） ============ */
 #el-family,#fam-msg{display:flex;flex-direction:column;overflow:hidden}

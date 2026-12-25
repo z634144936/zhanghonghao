@@ -71,7 +71,8 @@ jobs:
           # v75：完整包（旧客户端兼容，含 assets）
           cd www && zip -qr ../nuansunwa-web.zip . && cd ..
           # v75：精简代码包（新客户端用，只含 index.html/js/css，assets 从 APK 内置补齐）
-          cd www && zip -qr ../nuansunwa-code.zip index.html js css && cd ..
+          # v87：额外带上 assets/real-photos 真实照片兜底库，让只做 OTA 的老包也能显示真实照片
+          cd www && zip -qr ../nuansunwa-code.zip index.html js css assets/real-photos && cd ..
           mkdir -p ota
           cp nuansunwa-web.zip ota/nuansunwa-web.zip
           cp nuansunwa-code.zip ota/nuansunwa-code.zip
