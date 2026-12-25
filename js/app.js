@@ -746,12 +746,17 @@ function drainChatQueue(){
 function doChatReply(res, job){
     const body=$('#chat-body');
     const reply=res.text||'这个我不太确定，问问家里人哈。';
-    // 朗读用 voice_text（四川话口语、不含配图建议），展示用 text（含完整做法/配图建议）
-    const voice=res.voice_text||reply.replace(/【配图建议[:：][^】]*】/g,'').trim();
-    const expr=res.expr||moodToExpr(res.mood)||exprFromReply(reply);
+    // v86：图文并茂——解析并剥离【配图建议】技术字样，按主题匹配本地插画生成图文卡
+    const illu=window.ChatIllustration&&window.ChatIllustration.render
+      ? window.ChatIllustration.render(reply, res.illustration, job&&job.text)
+      : {text:reply.replace(/【配图建议[:：][^】]*】/g,'').trim(),html:''};
+    const shown=illu.text||reply;
+    // 朗读用 voice_text（四川话口语、不含配图建议），展示用剥离后正文 + 配图卡
+    const voice=res.voice_text||shown;
+    const expr=res.expr||moodToExpr(res.mood)||exprFromReply(shown);
     setExpression(expr,3800);
     setTimeout(()=>{
-      S.chat.push({role:'baby',text:reply}); save();
+      S.chat.push({role:'baby',text:shown}); save();
       // 照片问价：附上「淘宝搜同款 / 拼多多搜同款」卡片，长辈点一下看实时价格
       const sl=res.shopLinks;
       const shopHTML=sl?`<div class="shop-card">
@@ -764,7 +769,7 @@ function doChatReply(res, job){
       </div>`:'';
       // v17：离线兜底必须看得见，避免「明明没用上大模型却显示成正常回答」
       const fallbackNote=res.fallback?`<div class="llm-note">离线回答 · ${esc(res.fallbackReason||'这次没连上大模型')}</div>`:'';
-      body.insertAdjacentHTML('beforeend',`<div class="msg-row baby"><img class="msg-avatar" src="assets/expressions/base_idle.png" alt=""><div class="bubble">${esc(reply)}${fallbackNote}${shopHTML}</div></div>`);
+      body.insertAdjacentHTML('beforeend',`<div class="msg-row baby"><img class="msg-avatar" src="assets/expressions/base_idle.png" alt=""><div class="bubble answer-bubble">${esc(shown)}${fallbackNote}${shopHTML}${illu.html||''}</div></div>`);
       const bubbles=$$('.baby .bubble',body);
       if(bubbles.length){ const last=bubbles[bubbles.length-1]; last.classList.add('speaking'); setTimeout(()=>last.classList.remove('speaking'),2200); }
       scrollChat();

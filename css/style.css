@@ -548,6 +548,13 @@ textarea.big-input{resize:vertical;min-height:70px;line-height:1.4;font-family:i
 .shop-btn:active{transform:scale(.97);filter:brightness(.94)}
 .shop-note{font-size:12px;color:var(--brown2);line-height:1.5;margin-top:9px}
 
+/* ============ v86：问答图文并茂插画卡 ============ */
+.answer-bubble{white-space:pre-line}
+.ns-illu-card{margin-top:12px;padding-top:11px;border-top:1px dashed rgba(168,113,75,.35)}
+.ns-illu-img{display:block;width:100%;max-width:320px;height:auto;border-radius:14px;border:2px solid #FFF7EC;box-shadow:0 4px 14px rgba(90,60,30,.16);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ns-illu-cap{margin-top:8px;font-size:13px;line-height:1.5;color:var(--brown2);font-weight:700;display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap}
+.ns-illu-badge{display:inline-block;background:#FFF0D9;color:#B96A2E;border-radius:10px;padding:2px 7px;font-size:12px;font-weight:800;flex-shrink:0}
+
 /* ============ 家人双向消息（长辈端 ⇄ 子女端） ============ */
 #el-family,#fam-msg{display:flex;flex-direction:column;overflow:hidden}
 .family-msg-card{width:calc(100% - 28px);margin:9px 14px 0;display:flex;align-items:center;gap:12px;background:#fff;border-radius:16px;padding:10px 12px;box-shadow:var(--card-shadow);text-align:left;position:relative;z-index:4;transition:.18s}
