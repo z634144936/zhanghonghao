@@ -84,9 +84,11 @@ jobs:
           LITE_RAW="https://raw.githubusercontent.com/${GITHUB_REPO}/main/ota/nuansunwa-code.zip"
           LITE_REL="https://github.com/${GITHUB_REPO}/releases/latest/download/nuansunwa-code.zip"
           # lite/liteUrls：新客户端 v75+ 用精简包；urls/url：旧客户端兼容完整包
+          # v87：raw 直链优先、jsdelivr 垫底——jsdelivr 对 @main/ota/*.zip 会缓存旧包，
+          #       曾导致在线更新拿到 v86 手绘旧代码而不是 v87 真实照片版
           printf '{"version":"%s","liteUrl":"%s","liteUrls":["%s","%s","%s"],"urls":["%s","%s","%s"],"url":"%s","message":"在线更新 %s"}\n' \
-            "$VER" "$LITE_JSD" "$LITE_JSD" "$LITE_RAW" "$LITE_REL" \
-            "$JSD_URL" "$RAW_URL" "$REL_URL" "$JSD_URL" "$VER" > ota/version.json
+            "$VER" "$LITE_RAW" "$LITE_RAW" "$LITE_REL" "$LITE_JSD" \
+            "$RAW_URL" "$REL_URL" "$JSD_URL" "$RAW_URL" "$VER" > ota/version.json
           echo "OTA version: $VER  (lite code zip: $(stat -c%s nuansunwa-code.zip) bytes, full: $(stat -c%s nuansunwa-web.zip) bytes)"
           cat ota/version.json
 
