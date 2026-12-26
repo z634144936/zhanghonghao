@@ -746,9 +746,9 @@ function drainChatQueue(){
 function doChatReply(res, job){
     const body=$('#chat-body');
     const reply=res.text||'这个我不太确定，问问家里人哈。';
-    // v87：图文并茂——剥离【配图建议】技术字样，先显示本地真实照片，再实时搜更贴题的真实照片
-    const ph=window.ChatPhoto87&&window.ChatPhoto87.render
-      ? window.ChatPhoto87.render(reply, res.illustration, job&&job.text, res.photo_query)
+    // v88：内容匹配真实照片——双源搜图+严格相关性过滤，达标才插入图文卡，绝不硬塞错配图
+    const ph=window.ChatPhoto88&&window.ChatPhoto88.render
+      ? window.ChatPhoto88.render(reply, res.illustration, job&&job.text, res.photo_query)
       : {text:reply.replace(/【配图(?:建议|关键词)[:：][^】]*】/g,'').trim(),html:''};
     const shown=ph.text||reply;
     // 朗读用 voice_text（四川话口语、不含配图建议），展示用剥离后正文 + 配图卡
