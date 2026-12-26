@@ -42,6 +42,10 @@ jobs:
       - name: 添加 Android 平台
         run: npx cap add android
 
+      # v89：Maven Central 对 GitHub Actions 出口偶发 429 Too Many Requests，注入阿里云镜像优先
+      - name: 配置 Maven 镜像
+        run: python3 scripts/native/maven_mirror.py
+
       # v25：注入原生语音插件 NativeVoice（android/ 被 gitignore，CI 现场生成工程需手动放入并注册）
       # 逻辑放独立脚本，避免嵌在 YAML run 块里的多行字符串引发缩进解析错误
       - name: 注入原生语音插件 NativeVoice
