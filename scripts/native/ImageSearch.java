@@ -18,6 +18,8 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -71,24 +73,50 @@ public class ImageSearch extends Plugin {
         return o;
     }
 
-    private static JSObject doSearch(String query, int limit) {
+    /** v90：Bing 与百度并发抓取，避免真机移动网络下前一源超时拖垮后一源（旧版串行最长 26s，前端 9s 就放弃了） */
+    private static JSObject doSearch(final String query, final int limit) {
+        final JSONArray bingItems = new JSONArray();
+        final JSONArray baiduItems = new JSONArray();
+        final int[] bingCount = new int[1], baiduCount = new int[1];
+        final CountDownLatch latch = new CountDownLatch(2);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try { bingCount[0] = searchBing(query, limit, bingItems, new HashSet<String>()); }
+                catch (Throwable e) { Log.w(TAG, "bing failed: " + e.getMessage()); }
+                finally { latch.countDown(); }
+            }
+        }, "nsw-img-bing").start();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try { baiduCount[0] = searchBaidu(query, limit, baiduItems, new HashSet<String>()); }
+                catch (Throwable e) { Log.w(TAG, "baidu failed: " + e.getMessage()); }
+                finally { latch.countDown(); }
+            }
+        }, "nsw-img-baidu").start();
+        try { latch.await(9, TimeUnit.SECONDS); } catch (Throwable ignored) {}
+
         JSONArray items = new JSONArray();
         Set<String> seen = new HashSet<String>();
-        int bingCount = 0, baiduCount = 0;
-        try { bingCount = searchBing(query, limit, items, seen); } catch (Throwable e) {
-            Log.w(TAG, "bing failed: " + e.getMessage());
-        }
-        try { baiduCount = searchBaidu(query, limit, items, seen); } catch (Throwable e) {
-            Log.w(TAG, "baidu failed: " + e.getMessage());
-        }
+        appendUnique(items, seen, bingItems);
+        appendUnique(items, seen, baiduItems);
         if (items.length() == 0) return fail("no_photo_url");
         JSObject ret = new JSObject();
         ret.put("ok", true);
         ret.put("query", query);
         ret.put("items", items);
-        ret.put("bing", bingCount);
-        ret.put("baidu", baiduCount);
+        ret.put("bing", bingCount[0]);
+        ret.put("baidu", baiduCount[0]);
         return ret;
+    }
+
+    private static void appendUnique(JSONArray out, Set<String> seen, JSONArray src) {
+        for (int i = 0; i < src.length(); i++) {
+            JSONObject it = src.optJSONObject(i);
+            if (it == null) continue;
+            String u = it.optString("url", "");
+            if (u == null || u.length() == 0 || !seen.add(u)) continue;
+            out.put(it);
+        }
     }
 
     /** Bing 图片：中文实物/场景质量高，且自带原始标题，便于前端严格过滤 */
@@ -97,8 +125,8 @@ public class ImageSearch extends Plugin {
                 + "&first=0&count=24&mmasync=1";
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setRequestMethod("GET");
-        conn.setConnectTimeout(6000);
-        conn.setReadTimeout(7000);
+        conn.setConnectTimeout(4000);
+        conn.setReadTimeout(5000);
         conn.setInstanceFollowRedirects(true);
         conn.setRequestProperty("User-Agent", UA);
         conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*");
@@ -140,8 +168,8 @@ public class ImageSearch extends Plugin {
                 + "&ie=utf-8&oe=utf-8&st=-1&face=0&vs=0&fr=&sf=&pv=0";
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setRequestMethod("GET");
-        conn.setConnectTimeout(6000);
-        conn.setReadTimeout(7000);
+        conn.setConnectTimeout(4000);
+        conn.setReadTimeout(5000);
         conn.setInstanceFollowRedirects(true);
         conn.setRequestProperty("User-Agent", UA);
         conn.setRequestProperty("Referer", "https://image.baidu.com/");
