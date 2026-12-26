@@ -767,8 +767,11 @@ function doChatReply(res, job){
         </div>
         <div class="shop-note">上面是皓皓估的参考价，点开就能看到现在的真实价格哈</div>
       </div>`:'';
-      // v17：离线兜底必须看得见，避免「明明没用上大模型却显示成正常回答」
-      const fallbackNote=res.fallback?`<div class="llm-note">离线回答 · ${esc(res.fallbackReason||'这次没连上大模型')}</div>`:'';
+      // v89：离线兜底仍可见，但把「该模型未对当前应用开放」这类技术报错换成长辈看得懂的话
+      const rawReason=String(res.fallbackReason||'');
+      const friendlyReason=/(未对当前应用开放|HTTP 4\d\d|login_required|quota|限流|限额|模型)/i.test(rawReason)
+        ? '这会儿网络有点堵，皓皓稍后再答您' : (rawReason||'这次没连上大模型');
+      const fallbackNote=res.fallback?`<div class="llm-note">离线回答 · ${esc(friendlyReason)}</div>`:'';
       body.insertAdjacentHTML('beforeend',`<div class="msg-row baby"><img class="msg-avatar" src="assets/expressions/base_idle.png" alt=""><div class="bubble answer-bubble">${esc(shown)}${fallbackNote}${shopHTML}${ph.html||''}</div></div>`);
       const bubbles=$$('.baby .bubble',body);
       if(bubbles.length){ const last=bubbles[bubbles.length-1]; last.classList.add('speaking'); setTimeout(()=>last.classList.remove('speaking'),2200); }

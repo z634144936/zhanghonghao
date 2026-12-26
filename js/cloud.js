@@ -15,11 +15,12 @@ const PUB = {
   oauthRelayBaseUrl: 'https://www.workbuddy.cn/v2/as/genie-baas/oauth'
 };
 
-/* v17：默认走「快速」通道里的 deepseek-v4.1-flash（实测 3~8 秒、零思考、稳定 JSON）。
-   之前的 fast-model 实测会路由到高推理模型，菜谱类要 35 秒以上，旧手机 50 秒超时后
-   被 api.js 静默降级成本地话术，用户就看到「爷爷/奶奶，皓皓听您说呢」这种兜底。 */
+/* v89：主模型仍用实测最快的 deepseek-v4.1-flash（2~4 秒、稳定 JSON）。
+   v88 真机实测发现旧备用 space-bunny 已失效：HTTP 403「该模型未对当前应用开放，请换一个模型」，
+   导致主模型偶发失败后所有提问都落到离线兜底。备用改成实测 200 且能正确输出 JSON 的多级模型链。 */
 const LLM_MODEL='deepseek-v4.1-flash';
-const LLM_FALLBACK_MODEL='space-bunny';
+const LLM_FALLBACK_MODEL='hy4flash-free';
+const LLM_FALLBACK_MODELS=['hy4flash-free','deepseek-v4-flash','fast-model','default','hunyuan-chat'];
 
 /* v87：真实照片配图分类（与 js/chat-photo-v87.js 的 LIB 一一对应） */
 const ILLUSTRATION_KEYS=['cooking','soup','health_bp','health_cold','health_food','health_walk',
@@ -303,7 +304,7 @@ function llmStreamXHR(params,token){
       if(token) { try{ xhr.setRequestHeader('Authorization','Bearer '+token); }catch(e){} }
       xhr.setRequestHeader('Content-Type','application/json');
       xhr.setRequestHeader('Accept','text/event-stream');
-      xhr.timeout=45000; // v17：换快模型后正常 3~8 秒；45 秒仍超时就交给备用模型
+      xhr.timeout=params.__timeout||25000; // v89：主模型 2~4 秒，25 秒无果即快速切备用，不让老人干等
       xhr.onreadystatechange=function(){
         if(xhr.readyState===4){
           if(settled) return;
@@ -340,11 +341,13 @@ async function llmStream(systemText,userText,opts){
   // 主模型失败（超时/网络/空回复）自动换备用模型重试一次，避免老人干等后静默降级。
   const primary=opts.model||LLM_MODEL;
   const models=[primary];
-  if(LLM_FALLBACK_MODEL!==primary) models.push(LLM_FALLBACK_MODEL);
+  for(const fb of LLM_FALLBACK_MODELS){ if(fb!==primary&&models.indexOf(fb)<0) models.push(fb); }
   let lastErr=null;
-  for(const model of models){
+  for(let mi=0;mi<models.length;mi++){
+    const model=models[mi];
+    const timeout=mi===0?25000:20000;
     try{
-      const full=await llmStreamXHR({model,messages:msgs,stream:true,temperature:temp},null);
+      const full=await llmStreamXHR({model,messages:msgs,stream:true,temperature:temp,__timeout:timeout},null);
       if(full) return full;
       throw new Error('大模型没有返回内容');
     }catch(e){
