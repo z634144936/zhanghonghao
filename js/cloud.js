@@ -37,7 +37,7 @@ const SYSTEM_PROMPT = `你是皓皓，暖孙娃里面陪爷爷奶奶的小朋友
 固定格式：{"text":"页面展示全部文字（包含配图建议）","mood":"开心/委屈/好奇","voice_text":"四川话朗读文本"}
 mood只能在开心、委屈、好奇里面挑一个。
 【可选字段】认真解答类问题必须带上 "illustration"，值必须从下面 17 个英文词中「原样复制」一个（例如做菜就填 cooking、血压用药就填 health_bp、端午就填 festival_dragon），绝对不要自造新词、不要写 food/medical/health/festival 这类词、也不要写中文：${ILLUSTRATION_HINT}；闲聊时不要带这个字段。
-【可选字段】认真解答类问题必须带上 "photo_query"：2到4个中文词，必须是「照片里能直接看见的具体实物或场景」，用空格隔开，不要写整句话、不要标点、不要抽象动作或感受词（如「休息」「注意」「远眺」「营养」「怎么办」「该注意啥」都不许出现）。正例：「番茄炒蛋 白瓷盘」「电子血压计 测量」「粽子 艾草」「燃气灶 蓝色火苗」「民警 反诈骗宣传 现场」「燕麦粥 水煮蛋」「牛奶 杯子」「白粥 温水杯」；涉及防诈骗时固定用「民警 反诈骗宣传 现场」，不要写「老人 手机 陌生来电」这类会搜出软件宣传图的词；反例：「老人 窗外 远眺 休息眼睛」「老人 喝温水 休息 稀饭」这种搜不出对应实拍图的抽象词禁止使用。照片必须是真实生活实拍，不要药品包装盒、商品包装、电商详情页、网页截图、教程示意图、测评对比图、集体活动合影；纯手机/软件操作步骤类问题（如「苹果手机咋个截图」）不需要配图，不要带 photo_query 和配图建议。闲聊时不要带这个字段。
+【可选字段】认真解答类问题必须带上 "photo_query"：2到4个中文词，必须是「照片里能直接看见的具体实物或场景」，用空格隔开，不要写整句话、不要标点、不要抽象动作或感受词（如「休息」「注意」「远眺」「营养」「怎么办」「该注意啥」都不许出现）。正例：「番茄炒蛋 白瓷盘」「电子血压计 测量」「粽子 艾草」「燃气灶 蓝色火苗」「民警 反诈骗宣传 现场」「燕麦粥 水煮蛋」「牛奶 杯子」「白粥 温水杯」；涉及防诈骗时固定用「民警 反诈宣传」，不要写「老人 手机 陌生来电」这类会搜出软件宣传图的词；反例：「老人 窗外 远眺 休息眼睛」「老人 喝温水 休息 稀饭」这种搜不出对应实拍图的抽象词禁止使用。照片必须是真实生活实拍，不要药品包装盒、商品包装、电商详情页、网页截图、教程示意图、测评对比图、集体活动合影；纯手机/软件操作步骤类问题（如「苹果手机咋个截图」）不需要配图，不要带 photo_query 和配图建议。闲聊时不要带这个字段。
 【可选字段】当长辈看着照片问价格（好多钱/多少钱/什么价/贵不贵/值好多钱）时，额外带上 "product"（辨认出的商品名称）和 "kw"（用来在淘宝、拼多多搜同款的关键词，3到12个字，尽量带品牌型号，越准越好）两个字段；其他情况不需要这两个字段。
 
 【说明】
@@ -364,6 +364,55 @@ function parseJSON(s){
   if(i>=0&&j>i){ try{ return JSON.parse(t.slice(i,j+1)); }catch(e){} }
   return null;
 }
+function parseJSONArray(s){
+  if(!s) return null;
+  const t=String(s).trim().replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,'');
+  try{ const a=JSON.parse(t); return Array.isArray(a)?a:null; }catch(e){}
+  const i=t.indexOf('['),j=t.lastIndexOf(']');
+  if(i>=0&&j>i){ try{ const a=JSON.parse(t.slice(i,j+1)); return Array.isArray(a)?a:null; }catch(e){} }
+  return null;
+}
+
+/* v91：真实照片「画面级」视觉核验。
+   实测证明：只靠搜索标题的相关性过滤挡不住商品广告图（血压问答配出鱼跃血压计电商图）、
+   版权水印素材图（燃气灶配出摄图网水印图）、AI创作图、活动合影，导致「图与答案无关」。
+   云端多模态模型实测可准确读公网图片 URL，故把候选图直接交给模型看画面：
+   只放行「主体实物与期望一致 + 真实生活实拍 + 无广告/水印/AI/截图/合影」的照片；
+   校验失败、超时、模型异常一律返回空数组，绝不退回只看标题的错配逻辑。 */
+const PHOTO_VERIFY_PROMPT = `你是照片核验员。下面按顺序给出若干张图片，以及一句「期望拍到的实物/场景」。
+逐张认真看图片本身（不要看网页标题，只看画面）：
+1) match 为 true 仅当：照片主体实物或场景与期望完全一致，且是真实生活实拍照片；
+2) 以下任一情况 match 必须为 false：商品包装/电商广告图、带版权网站水印或文字水印、
+AI生成/插画/漫画/手绘、网页截图、教程步骤拼图、集体活动合影、新闻配图与期望不符、
+主体模糊或不是期望的东西。
+严格只输出 JSON 数组，不输出任何解释文字：
+[{"idx":1,"match":true,"subject":"照片里实际拍到的实物"},...]`;
+
+async function verifyPhotos(query, urls){
+  const list=(Array.isArray(urls)?urls:[]).filter(u=>/^https?:\/\//i.test(String(u||''))).slice(0,4);
+  if(!list.length) return [];
+  const content=[{type:'text',text:'期望拍到的实物/场景：'+String(query||'').slice(0,40)+'\n'+PHOTO_VERIFY_PROMPT}];
+  for(let i=0;i<list.length;i++){
+    content.push({type:'text',text:'第 '+(i+1)+' 张：'});
+    content.push({type:'image_url',image_url:{url:list[i]}});
+  }
+  const models=[LLM_MODEL,LLM_FALLBACK_MODEL,'deepseek-v4-flash'];
+  for(let mi=0;mi<models.length;mi++){
+    try{
+      const full=await llmStreamXHR({model:models[mi],messages:[{role:'user',content}],stream:true,temperature:0.1,__timeout:15000},null);
+      const arr=parseJSONArray(full);
+      if(!arr) continue;
+      const pass=[];
+      for(let k=0;k<arr.length;k++){
+        const it=arr[k]; const idx=parseInt(it&&it.idx,10);
+        if(!(idx>=1&&idx<=list.length&&it&&it.match===true)) continue;
+        pass.push({idx:idx,url:list[idx-1],subject:String(it.subject||'').replace(/[【】\[\]"']/g,'').trim().slice(0,30)});
+      }
+      return pass;
+    }catch(e){ console.warn('[cloud] verifyPhotos 模型 '+models[mi]+' 失败:',e&&e.message); }
+  }
+  return [];
+}
 
 /* ---------- 对话（对齐原 call_sensenova 输出结构） ---------- */
 async function chat(text,ctx){
@@ -618,7 +667,7 @@ function warmup(){
       .catch(()=>null);
   }catch(e){ return Promise.resolve(null); }
 }
-global.CloudNSW={init,getSession,sendCode,verifyCode,signOut,loadFamily,saveFamily,chat,greeting,nowWeather,rainAlert,guard,parseJSON,PUB,bindCreate,bindRedeem,chatLoad,chatAppend,
+global.CloudNSW={init,getSession,sendCode,verifyCode,signOut,loadFamily,saveFamily,chat,greeting,nowWeather,rainAlert,guard,parseJSON,parseJSONArray,verifyPhotos,PUB,bindCreate,bindRedeem,chatLoad,chatAppend,
   getSavedSession,ensureAccessToken,llmStreamXHR,warmup,
   storageUpload,storageUploadRaw,storageSignedUrls,storageUserPath,
   tools:{toolClock,toolLunar,fetchWeather,buildToolContext}};

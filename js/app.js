@@ -746,9 +746,9 @@ function drainChatQueue(){
 function doChatReply(res, job){
     const body=$('#chat-body');
     const reply=res.text||'这个我不太确定，问问家里人哈。';
-    // v90：内容匹配真实照片——双源搜图+严格相关性过滤；修复 v88 图片槽位挂载时序导致聊天无图
-    const ph=window.ChatPhoto90&&window.ChatPhoto90.render
-      ? window.ChatPhoto90.render(reply, res.illustration, job&&job.text, res.photo_query)
+    // v91：画面级核验真实照片——云端多模态模型逐张看画面，只放行与回答内容完全一致的实拍图
+    const ph=window.ChatPhoto91&&window.ChatPhoto91.render
+      ? window.ChatPhoto91.render(reply, res.illustration, job&&job.text, res.photo_query)
       : {text:reply.replace(/【配图(?:建议|关键词)[:：][^】]*】/g,'').trim(),html:''};
     const shown=ph.text||reply;
     // 朗读用 voice_text（四川话口语、不含配图建议），展示用剥离后正文 + 配图卡
@@ -774,7 +774,7 @@ function doChatReply(res, job){
       const fallbackNote=res.fallback?`<div class="llm-note">离线回答 · ${esc(friendlyReason)}</div>`:'';
       body.insertAdjacentHTML('beforeend',`<div class="msg-row baby"><img class="msg-avatar" src="assets/expressions/base_idle.png" alt=""><div class="bubble answer-bubble">${esc(shown)}${fallbackNote}${shopHTML}${ph.html||''}</div></div>`);
       // v90：气泡插入 DOM 后立刻挂载真实照片槽位（v88 用 30ms 定时查 ID 时气泡还没插入，必然漏挂）
-      if(window.ChatPhoto90&&window.ChatPhoto90.mountSlots) window.ChatPhoto90.mountSlots(body);
+      if(window.ChatPhoto91&&window.ChatPhoto91.mountSlots) window.ChatPhoto91.mountSlots(body);
       const bubbles=$$('.baby .bubble',body);
       if(bubbles.length){ const last=bubbles[bubbles.length-1]; last.classList.add('speaking'); setTimeout(()=>last.classList.remove('speaking'),2200); }
       scrollChat();
