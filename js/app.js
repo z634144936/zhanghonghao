@@ -732,6 +732,23 @@ function drainChatQueue(){
     thinkingEl.innerHTML='<img class="msg-avatar" src="assets/expressions/base_idle.png" alt=""><div class="bubble thinking-bubble">皓皓正在想<span class="dots"><i></i><i></i><i></i></span></div>';
     body.appendChild(thinkingEl); scrollChat();
   }catch(e){ thinkingEl=null; }
+  // v93：位置意图直连真实定位——不再让大模型回答"看不到你手机上的定位"
+  if(isLocationQuestion(job.text)){
+    (async()=>{
+      let res;
+      try{
+        const f=window.APK&&window.APK.getLocationFix?await window.APK.getLocationFix():null;
+        res=buildLocationReply(f);
+      }catch(e){ res=buildLocationReply(null); }
+      if(thinkingEl){ try{thinkingEl.remove();}catch(e){} thinkingEl=null; }
+      job.isLocation=true;
+      doChatReply(res, job);
+    })().finally(()=>{
+      chatBusy=false;
+      if(chatQueue.length) setTimeout(drainChatQueue,250);
+    });
+    return;
+  }
   NuwaAPI.chat(job.text, job.ctx).then(res=>{
     if(thinkingEl){ try{thinkingEl.remove();}catch(e){} thinkingEl=null; }
     doChatReply(res, job);
@@ -743,13 +760,43 @@ function drainChatQueue(){
     if(chatQueue.length) setTimeout(drainChatQueue,250);
   });
 }
+/* v93：识别"我在哪 / 我的位置 / 现在在啥地方"等位置询问，排除"儿子在哪上班"等他人话题 */
+function isLocationQuestion(t){
+  t=String(t||'');
+  if(!/(在哪|在哪儿|位置|地址|啥地方|什么地方|哪个地方|哪儿)/.test(t)) return false;
+  // 排除询问他人去向/住处（如"我儿子在哪上班""女儿在哪儿读书"）
+  if(/(儿子|女儿|孙子|孙女|娃儿|家人|老伴|老公|老婆|爸爸|妈妈|他|她|你们|他们|谁).{0,10}(在哪|在哪儿|哪儿|位置|地址|地方|上班|工作|读书|住)/.test(t)) return false;
+  if(/(上班|工作|读书|上学|干活|住哪里|住哪儿|住在)/.test(t)) return false;
+  // 明确指向自己/当前位置
+  if(/(我(现在|这会儿|眼下|自己)?|自己|当前|这里|这哈儿|这儿|此处).{0,8}(在哪|在哪儿|位置|地址|啥地方|什么地方|哪个地方|哪儿)/.test(t)) return true;
+  if(/^(查|看|发|告诉我|说下|说一下)?(一下|下)?(我的)?(当前)?(位置|定位|地址)/.test(t)) return true;
+  return false;
+}
+/* v93：用真实定位结果构造四川话口吻的回复（与定位面板/SOS 同源） */
+function buildLocationReply(f){
+  let text;
+  if(f&&f.ok){
+    const where=f.address?`${f.address}这哈儿`:`纬度${f.lat}，经度${f.lon}这哈儿`;
+    if(f.coarse){
+      text=`爷爷，手机这会儿没定到位，按网络看你大致在${f.address||'这个城市'}一带哦。把手机定位打开、允许暖孙娃用位置，皓皓就能说得更准咯～要发给娃儿些，去设置里点「我的位置」，再点「发给子女」就成。`;
+    }else{
+      text=`爷爷，皓皓查到咯，你眼下在${where}呢。要发给娃儿些，去设置里点「我的位置」，再点「发给子女」，他们点开地图就晓得了～`;
+    }
+  }else{
+    text=`爷爷，这会儿还没取到位置呢。麻烦先去「设置 → 我的位置」点一下，把手机定位打开、弹窗里点「允许」，皓皓就查得到、也能发给娃儿些咯～`;
+  }
+  return {text:text, voice_text:text, expr:'happy', mood:'warm', illustration:'', photo_query:''};
+}
 function doChatReply(res, job){
     const body=$('#chat-body');
     const reply=res.text||'这个我不太确定，问问家里人哈。';
     // v91：画面级核验真实照片——云端多模态模型逐张看画面，只放行与回答内容完全一致的实拍图
-    const ph=window.ChatPhoto91&&window.ChatPhoto91.render
+    // v93：位置类回答直接给文字，不触发搜图配图
+    const ph=(job&&job.isLocation)
+      ? {text:reply,html:''}
+      : (window.ChatPhoto91&&window.ChatPhoto91.render
       ? window.ChatPhoto91.render(reply, res.illustration, job&&job.text, res.photo_query)
-      : {text:reply.replace(/【配图(?:建议|关键词)[:：][^】]*】/g,'').trim(),html:''};
+      : {text:reply.replace(/【配图(?:建议|关键词)[:：][^】]*】/g,'').trim(),html:''});
     const shown=ph.text||reply;
     // 朗读用 voice_text（四川话口语、不含配图建议），展示用剥离后正文 + 配图卡
     const voice=res.voice_text||shown;

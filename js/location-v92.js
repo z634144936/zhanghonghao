@@ -30,7 +30,7 @@ function toast(msg){
 }
 
 function msgText(f){
-  const addr=f.address?`我在这里：${f.address}`:'我需要帮助';
+  const addr=f.address?`我在这里：${f.address}${f.coarse?'（网络大致位置）':''}`:'我需要帮助';
   return `${addr}（📍 位置：纬度 ${Number(f.lat).toFixed(6)}，经度 ${Number(f.lon).toFixed(6)}，点开地图：${f.mapUrl}）`;
 }
 
@@ -55,10 +55,15 @@ function buildLayer(){
         '<button id="ns-loc-copy" style="padding:12px 6px;border:1px solid #e6d4bf;background:#fff;color:#7a5434;border-radius:12px;font-size:15px;font-weight:800">📋 复制位置</button>'+
         '<button id="ns-loc-send" style="padding:12px 6px;border:0;background:linear-gradient(135deg,#F7A45C,#EE8434);color:#fff;border-radius:12px;font-size:15px;font-weight:800">💌 发给子女</button>'+
       '</div>'+
+      '<button id="ns-loc-settings" style="display:none;width:100%;margin-top:10px;padding:11px;border:1px solid #f0b878;background:#fff5e8;color:#c05a12;border-radius:12px;font-size:15px;font-weight:800">⚙️ 打开手机定位设置</button>'+
       '<button id="ns-loc-close" style="width:100%;margin-top:10px;padding:11px;border:0;background:#f5efe7;color:#7a5434;border-radius:12px;font-size:15px;font-weight:700">关闭</button>'+
     '</div>';
   document.body.appendChild(layer);
   layer.addEventListener('click',e=>{ if(e.target===layer) close(); });
+  $('#ns-loc-settings',layer).addEventListener('click',async()=>{
+    try{ if(global.APK&&global.APK.openLocationSettings) await global.APK.openLocationSettings(); }
+    catch(e){ toast('请从手机下拉菜单打开「位置信息」'); }
+  });
   $('#ns-loc-close',layer).addEventListener('click',close);
   $('#ns-loc-refresh',layer).addEventListener('click',()=>query(true));
   $('#ns-loc-map',layer).addEventListener('click',openMap);
@@ -73,17 +78,27 @@ function renderLoading(){
 
 function renderFix(f){
   const body=$('#ns-loc-body');
+  const settingsBtn=$('#ns-loc-settings',layer);
   if(!f||!f.ok){
+    const reason=f&&f.reason;
+    let hint='暂时没取到位置。<br>请确认手机已开启「定位服务」，并允许暖孙娃使用位置，然后点「重新查询」。';
+    if(reason==='no_permission') hint='暖孙娃还没拿到定位权限。<br>请在系统弹窗点「允许」，或点下方「打开手机定位设置」后重新查询。';
+    else if(f&&(f.gpsEnabled===false||f.netEnabled===false)) hint='手机的定位开关没打开。<br>请点下方「打开手机定位设置」，把「位置信息」打开后重新查询。';
+    if(settingsBtn) settingsBtn.style.display='block';
     body.innerHTML='<div style="padding:18px 10px;background:#fff3ee;border:1px solid #f3c3ae;border-radius:12px;color:#b2462b;font-size:15px;line-height:1.6">'+
-      '暂时没取到位置。<br>请确认手机已开启「定位服务」，并允许暖孙娃使用位置，然后点「重新查询」。</div>';
+      hint+'</div>';
     return;
   }
+  if(settingsBtn) settingsBtn.style.display=(f.coarse?'block':'none');
   const addr=f.address||'暂未取到文字地址，可点「打开地图」查看点位';
   const acc=f.accuracy?('约 '+Math.round(f.accuracy)+' 米'):'—';
-  const src=({LocationFix:'手机GPS/网络',Geolocation:'浏览器定位',savedGeo:'上次记录'})[f.source]||f.source||'手机定位';
+  const src=({LocationFix:'手机GPS/网络',Geolocation:'浏览器定位',savedGeo:'上次记录',ip:'手机网络（大致）'})[f.source]||f.source||'手机定位';
+  const coarseTip=f.coarse
+    ? '<div style="margin-top:10px;padding:10px;background:#fff5e8;border-radius:10px;font-size:13px;color:#b05510;line-height:1.5">当前是网络大致位置（到城市）。打开手机定位开关并允许权限后，可查到更准的位置。</div>'
+    : '<div style="margin-top:10px;font-size:12px;color:#a58a6e;line-height:1.5">坐标已转为腾讯地图 GCJ-02，打开地图就是准确位置。</div>';
   body.innerHTML=
     '<div style="background:#fff8ef;border:1px solid #f0c48a;border-radius:14px;padding:14px;margin-bottom:10px">'+
-      '<div style="font-size:12px;color:#b07a3c;font-weight:800;margin-bottom:5px">具体地址</div>'+
+      '<div style="font-size:12px;color:#b07a3c;font-weight:800;margin-bottom:5px">'+(f.coarse?'大致位置':'具体地址')+'</div>'+
       '<div style="font-size:18px;line-height:1.5;font-weight:900;color:#4a3220;word-break:break-all">'+esc(addr)+'</div>'+
     '</div>'+
     '<div style="display:grid;grid-template-columns:auto 1fr;gap:6px 10px;font-size:14px;color:#7a5434;padding:2px 4px">'+
@@ -91,8 +106,7 @@ function renderFix(f){
       '<span>定位精度</span><b style="color:#4a3220">'+esc(acc)+'</b>'+
       '<span>定位方式</span><b style="color:#4a3220">'+esc(src)+'</b>'+
       '<span>查询时间</span><b style="color:#4a3220">'+esc(fmtTime(f.time||Date.now()))+'</b>'+
-    '</div>'+
-    '<div style="margin-top:10px;font-size:12px;color:#a58a6e;line-height:1.5">坐标已转为腾讯地图 GCJ-02，打开地图就是准确位置。</div>';
+    '</div>'+coarseTip;
 }
 
 function esc(s){

@@ -1,13 +1,17 @@
 package com.nuansunwa.plugin;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.location.Address;
+import android.location.Geocoder;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.util.Log;
 
 import androidx.core.app.ActivityCompat;
@@ -19,19 +23,18 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-import java.util.concurrent.CountDownLatch;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * v85：自写定位插件，替代 APK 里从未注册过的 window.Geolocation。
- * 真因：本项目未打包 @capacitor/geolocation 的 web 绑定（index.html 注释明确写明
- * "APK 内未打包 capacitor.js，window.Capacitor 不存在"），js/apk.js 里依赖的
- * global.Geolocation 恒 undefined，导致 sosWithLocation() 永远返回空，
- * 云端 9 条 SOS 全是纯文本、没有任何位置。
- * 本插件直接走 Capacitor.nativePromise('LocationFix','getLocation',{})，
- * 用系统 LocationManager（GPS + 网络）取真实经纬度，转 GCJ-02（腾讯地图/wx.openLocation 坐标系）。
- * 全程 try/catch，任何失败只返回 ok:false，绝不崩 App。
+ * v92：前端增加 GCJ-02→WGS-84 反算 + 逆地理编码具体地址。
+ * v93：真机定位加固——放宽 lastKnown 缓存到 15 分钟、覆盖 GPS/网络/被动三 provider、
+ *      等待期间每秒轮询 lastKnown（应对国产 ROM 不触发 listener 回调）、返回权限/GPS 开关
+ *      诊断字段、返回 WGS-84 原始坐标、尝试系统 Geocoder 取中文地址，并新增 openSettings。
+ *      前端在原生拿不到坐标时还有 IP 定位兜底，绝不出现"完全没位置"。
  */
 @CapacitorPlugin(name = "LocationFix")
 public class LocationFix extends Plugin {
@@ -41,45 +44,67 @@ public class LocationFix extends Plugin {
     @PluginMethod
     public void getLocation(final PluginCall call) {
         final Context ctx = getContext();
-        final JSObject fail = new JSObject();
-        fail.put("ok", false);
-        fail.put("reason", "position_unavailable");
         if (ctx == null) {
-            call.resolve(fail);
+            call.resolve(diag(new JSObject(), "no_context", ctx));
             return;
         }
         // 后台线程执行，避免阻塞 WebView 主线程
         new Thread(new Runnable() {
             @Override
             public void run() {
-                JSObject ret = null;
                 try {
-                    if (!hasLocationPermission(ctx)) {
+                    boolean hasPerm = hasLocationPermission(ctx);
+                    if (!hasPerm) {
                         requestLocationPermission();
-                        // 等用户点允许/拒绝，最多 15 秒
-                        for (int i = 0; i < 75 && !hasLocationPermission(ctx); i++) {
+                        // 等用户点允许/拒绝，最多 20 秒
+                        for (int i = 0; i < 100 && !hasLocationPermission(ctx); i++) {
                             Thread.sleep(200);
                         }
+                        hasPerm = hasLocationPermission(ctx);
                     }
-                    if (!hasLocationPermission(ctx)) {
-                        JSObject r = new JSObject();
-                        r.put("ok", false);
-                        r.put("reason", "no_permission");
-                        call.resolve(r);
+                    if (!hasPerm) {
+                        call.resolve(diag(new JSObject(), "no_permission", ctx));
                         return;
                     }
-                    ret = locate(ctx);
+                    JSObject ret = locate(ctx);
+                    call.resolve(ret != null ? ret : diag(new JSObject(), "position_unavailable", ctx));
                 } catch (Throwable e) {
                     Log.w(TAG, "getLocation error", e);
-                    JSObject r = new JSObject();
-                    r.put("ok", false);
-                    r.put("reason", "exception");
-                    call.resolve(r);
-                    return;
+                    call.resolve(diag(new JSObject(), "exception", ctx));
                 }
-                call.resolve(ret != null ? ret : fail);
             }
         }, "ns-location-fix").start();
+    }
+
+    /* 打开系统定位设置页（老人没开定位开关时，一键跳转） */
+    @PluginMethod
+    public void openSettings(final PluginCall call) {
+        try {
+            final Context ctx = getContext();
+            if (ctx == null) { call.resolve(diag(new JSObject(), "no_context", ctx)); return; }
+            Intent it = new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(it);
+            JSObject ok = new JSObject(); ok.put("ok", true);
+            call.resolve(ok);
+        } catch (Throwable e) {
+            Log.w(TAG, "openSettings failed", e);
+            JSObject r = new JSObject(); r.put("ok", false); r.put("reason", "cannot_open_settings");
+            call.resolve(r);
+        }
+    }
+
+    /* 附加诊断字段，便于前端提示用户具体该怎么处理 */
+    private JSObject diag(JSObject o, String reason, Context ctx) {
+        o.put("ok", false);
+        o.put("reason", reason);
+        try {
+            LocationManager lm = (LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
+            o.put("gpsEnabled", lm != null && lm.isProviderEnabled(LocationManager.GPS_PROVIDER));
+            o.put("netEnabled", lm != null && lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER));
+            o.put("hasPermission", hasLocationPermission(ctx));
+        } catch (Throwable e) {}
+        return o;
     }
 
     private boolean hasLocationPermission(Context ctx) {
@@ -112,30 +137,31 @@ public class LocationFix extends Plugin {
     private JSObject locate(Context ctx) {
         LocationManager lm = (LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
         if (lm == null) return null;
-        Location best = null;
         long now = System.currentTimeMillis();
+        boolean gpsOn = false, netOn = false;
+        Location best = null;
         try {
-            boolean gpsOn = lm.isProviderEnabled(LocationManager.GPS_PROVIDER);
-            boolean netOn = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
-            if (gpsOn) best = pick(best, lm.getLastKnownLocation(LocationManager.GPS_PROVIDER), now);
-            if (netOn) best = pick(best, lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER), now);
-            // 缓存位置超过 3 分钟就重新实时取一次
-            if (best != null && now - best.getTime() < 180000L) {
-                return toResult(best);
+            gpsOn = lm.isProviderEnabled(LocationManager.GPS_PROVIDER);
+            netOn = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+            boolean passiveOn = lm.isProviderEnabled(LocationManager.PASSIVE_PROVIDER);
+            // 无条件读取三个 provider 的最后已知位置（部分 ROM 即使开关显示关闭也有有效缓存）
+            best = pick(best, safeLast(lm, LocationManager.GPS_PROVIDER), now);
+            best = pick(best, safeLast(lm, LocationManager.NETWORK_PROVIDER), now);
+            if (passiveOn) best = pick(best, safeLast(lm, LocationManager.PASSIVE_PROVIDER), now);
+            // 15 分钟内的缓存直接用，避免室内/无信号时干等超时
+            if (best != null && now - best.getTime() < 900000L) {
+                return toResult(ctx, best, gpsOn, netOn);
             }
         } catch (Throwable e) {
             Log.w(TAG, "lastKnownLocation failed", e);
         }
 
         final AtomicReference<Location> holder = new AtomicReference<Location>(best);
-        final CountDownLatch latch = new CountDownLatch(1);
+        final LocationManager fm = lm;
         final LocationListener listener = new LocationListener() {
             @Override
             public void onLocationChanged(Location location) {
-                if (location != null) {
-                    holder.set(location);
-                    latch.countDown();
-                }
+                if (location != null) holder.set(location);
             }
             @Override
             public void onStatusChanged(String provider, int status, Bundle extras) {}
@@ -145,22 +171,35 @@ public class LocationFix extends Plugin {
             public void onProviderDisabled(String provider) {}
         };
         try {
-            // 后台线程没有 Looper，必须显式指定主线程 Looper，否则真机抛
-            // "Can't create handler inside thread that has not called Looper.prepare()"
-            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 0, 0, listener, Looper.getMainLooper());
+            if (netOn) fm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 0, 0, listener, Looper.getMainLooper());
+            if (gpsOn) fm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0, 0, listener, Looper.getMainLooper());
+            if (!netOn && !gpsOn && fm.isProviderEnabled(LocationManager.PASSIVE_PROVIDER)) {
+                fm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 0, 0, listener, Looper.getMainLooper());
             }
-            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0, 0, listener, Looper.getMainLooper());
+            // 最多等 12 秒，且每秒轮询一次 lastKnown（国产 ROM 常不触发 listener 但会更新 lastKnown）
+            for (int i = 0; i < 12; i++) {
+                Location fresh = pick(
+                        safeLast(fm, LocationManager.NETWORK_PROVIDER),
+                        safeLast(fm, LocationManager.GPS_PROVIDER), System.currentTimeMillis());
+                if (fresh != null) holder.set(pick(holder.get(), fresh, System.currentTimeMillis()));
+                Location cur = holder.get();
+                if (cur != null && System.currentTimeMillis() - cur.getTime() < 900000L && cur.getAccuracy() <= 200f) {
+                    break;
+                }
+                Thread.sleep(1000);
             }
-            latch.await(9, TimeUnit.SECONDS);
         } catch (Throwable e) {
             Log.w(TAG, "requestLocationUpdates failed", e);
         } finally {
-            try { lm.removeUpdates(listener); } catch (Throwable e) {}
+            try { fm.removeUpdates(listener); } catch (Throwable e) {}
         }
+        // 即便只有陈旧缓存，也优先返回，好过完全没位置
         Location finalLoc = holder.get();
-        return finalLoc != null ? toResult(finalLoc) : null;
+        return finalLoc != null ? toResult(ctx, finalLoc, gpsOn, netOn) : null;
+    }
+
+    private Location safeLast(LocationManager lm, String provider) {
+        try { return lm.getLastKnownLocation(provider); } catch (Throwable e) { return null; }
     }
 
     private Location pick(Location a, Location b, long now) {
@@ -168,12 +207,14 @@ public class LocationFix extends Plugin {
         if (a == null) return b;
         if (now - b.getTime() > 300000L && now - a.getTime() <= 300000L) return a;
         if (now - a.getTime() > 300000L && now - b.getTime() <= 300000L) return b;
+        if (b.getTime() > a.getTime() + 60000L) return b; // 明显更新的优先
         return b.getAccuracy() < a.getAccuracy() ? b : a;
     }
 
-    private JSObject toResult(Location loc) {
-        double lat = loc.getLatitude();
-        double lon = loc.getLongitude();
+    private JSObject toResult(Context ctx, Location loc, boolean gpsOn, boolean netOn) {
+        double latWgs = loc.getLatitude();
+        double lonWgs = loc.getLongitude();
+        double lat = latWgs, lon = lonWgs;
         // 中国境内把 GPS 的 WGS-84 转成 GCJ-02，与腾讯地图 URI / 小程序 wx.openLocation 一致
         if (!outOfChina(lat, lon)) {
             double[] gcj = wgs84ToGcj02(lat, lon);
@@ -182,12 +223,38 @@ public class LocationFix extends Plugin {
         }
         JSObject o = new JSObject();
         o.put("ok", true);
+        o.put("reason", "ok");
         o.put("lat", lat);
         o.put("lon", lon);
+        o.put("latWgs", latWgs);
+        o.put("lonWgs", lonWgs);
         o.put("accuracy", loc.getAccuracy());
         o.put("provider", loc.getProvider());
         o.put("time", loc.getTime());
         o.put("coordType", "gcj02");
+        o.put("gpsEnabled", gpsOn);
+        o.put("netEnabled", netOn);
+        o.put("hasPermission", true);
+        // 尝试系统 Geocoder 取中文地址（部分机型可用，失败交给前端逆地理编码/IP 兜底）
+        try {
+            if (Geocoder.isPresent()) {
+                Geocoder geocoder = new Geocoder(ctx, Locale.CHINA);
+                List<Address> list = geocoder.getFromLocation(latWgs, lonWgs, 1);
+                if (list != null && !list.isEmpty()) {
+                    Address a = list.get(0);
+                    StringBuilder sb = new StringBuilder();
+                    if (a.getAdminArea() != null) sb.append(a.getAdminArea());
+                    if (a.getSubAdminArea() != null) sb.append(a.getSubAdminArea());
+                    if (a.getLocality() != null) sb.append(a.getLocality());
+                    if (a.getDistrict() != null) sb.append(a.getDistrict());
+                    if (a.getThoroughfare() != null) sb.append(a.getThoroughfare());
+                    if (a.getFeatureName() != null) sb.append(a.getFeatureName());
+                    if (sb.length() > 0) o.put("address", sb.toString());
+                }
+            }
+        } catch (Throwable e) {
+            Log.w(TAG, "Geocoder failed", e);
+        }
         return o;
     }
 
