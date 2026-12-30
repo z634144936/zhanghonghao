@@ -246,7 +246,7 @@ public class LocationFix extends Plugin {
                     if (a.getAdminArea() != null) sb.append(a.getAdminArea());
                     if (a.getSubAdminArea() != null) sb.append(a.getSubAdminArea());
                     if (a.getLocality() != null) sb.append(a.getLocality());
-                    if (a.getDistrict() != null) sb.append(a.getDistrict());
+                    if (a.getSubLocality() != null) sb.append(a.getSubLocality());
                     if (a.getThoroughfare() != null) sb.append(a.getThoroughfare());
                     if (a.getFeatureName() != null) sb.append(a.getFeatureName());
                     if (sb.length() > 0) o.put("address", sb.toString());
