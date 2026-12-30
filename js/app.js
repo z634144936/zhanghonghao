@@ -1771,7 +1771,7 @@ function openSOS(){
       ]});
     return;
   }
-  modal({icon:'📞', title:'一键求助', text:'正在呼叫：'+phone+'，孩子接到会马上赶来。',
+  modal({icon:'📞', title:'一键求助', text:'正在呼叫：'+phone+'，孩子接到会马上赶来。点「发位置」会把具体地址和地图一起发给子女。',
     buttons:[
       {label:'改号码', cls:'btn-ghost', action:()=>{ S.sosContact=''; save(); openSOS(); }},
       {label:'发位置', cls:'btn-ghost', action:async()=>{

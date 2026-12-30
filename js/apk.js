@@ -94,13 +94,16 @@ async function scheduleReminders(reminders){
   }catch(e){ console.warn('[apk] schedule reminders',e); return false; }
 }
 
-/* ---------- 定位：一键求助附带当前位置（v85 自写原生 LocationFix） ----------
-   真因：APK 未打包 @capacitor/geolocation 的 web 绑定，global.Geolocation 恒 undefined，
+/* ---------- 定位：查询 + 具体地址 + 发送位置（v85 原生 LocationFix / v92 增强具体地址） ----------
+   v85：APK 未打包 @capacitor/geolocation 的 web 绑定，global.Geolocation 恒 undefined，
    旧 currentLocation() 永远返回 null，导致所有 SOS 消息都没有位置。
-   现在直接走 Capacitor.nativePromise('LocationFix','getLocation')，与 ReminderAlarm 同源。 */
-function mapUrlFor(lat,lon){
+   改走 Capacitor.nativePromise('LocationFix','getLocation')，与 ReminderAlarm 同源。
+   v92：原生返回 GCJ-02（腾讯地图/小程序坐标系），新增 gcj02→wgs84 反算 +
+   免 Key 逆地理编码（BigDataCloud，CORS:*，中文省市区街道），让「查询位置 / 发位置给子女」
+   除了经纬度与地图链接外，还能给出看得懂的具体地址；失败时降级为纯经纬度，绝不影响 SOS。 */
+function mapUrlFor(lat,lon,title){
   // 腾讯地图 URI（合规地图源，GCJ-02 坐标，与小程序 wx.openLocation 一致）
-  return `https://apis.map.qq.com/uri/v1/marker?marker=coord:${lat},${lon};title:老人求助位置`;
+  return `https://apis.map.qq.com/uri/v1/marker?marker=coord:${lat},${lon};title:${encodeURIComponent(title||'老人求助位置')}`;
 }
 function readSavedGeo(){
   try{
@@ -112,37 +115,117 @@ function readSavedGeo(){
   }catch(e){}
   return null;
 }
-async function getLocationFix(){
+/* GCJ-02 偏移量的两份变换函数（与 LocationFix.java 完全对称） */
+function _gcjTransformLat(x,y){
+  let ret=-100.0+2.0*x+3.0*y+0.2*y*y+0.1*x*y+0.2*Math.sqrt(Math.abs(x));
+  ret+=(20.0*Math.sin(6.0*x*Math.PI)+20.0*Math.sin(2.0*x*Math.PI))*2.0/3.0;
+  ret+=(20.0*Math.sin(y*Math.PI)+40.0*Math.sin(y/3.0*Math.PI))*2.0/3.0;
+  ret+=(160.0*Math.sin(y/12.0*Math.PI)+320*Math.sin(y*Math.PI/30.0))*2.0/3.0;
+  return ret;
+}
+function _gcjTransformLon(x,y){
+  let ret=300.0+x+2.0*y+0.1*x*x+0.1*x*y+0.1*Math.sqrt(Math.abs(x));
+  ret+=(20.0*Math.sin(6.0*x*Math.PI)+20.0*Math.sin(2.0*x*Math.PI))*2.0/3.0;
+  ret+=(20.0*Math.sin(x*Math.PI)+40.0*Math.sin(x/3.0*Math.PI))*2.0/3.0;
+  ret+=(150.0*Math.sin(x/12.0*Math.PI)+300.0*Math.sin(x/30.0*Math.PI))*2.0/3.0;
+  return ret;
+}
+function _gcjDelta(lat,lon){
+  const a=6378245.0, ee=0.00669342162296594323;
+  let dLat=_gcjTransformLat(lon-105.0,lat-35.0), dLon=_gcjTransformLon(lon-105.0,lat-35.0);
+  const radLat=lat/180.0*Math.PI;
+  let magic=Math.sin(radLat); magic=1-ee*magic*magic;
+  const sqrtMagic=Math.sqrt(magic);
+  dLat=(dLat*180.0)/((a*(1-ee))/(magic*sqrtMagic)*Math.PI);
+  dLon=(dLon*180.0)/(a/sqrtMagic*Math.cos(radLat)*Math.PI);
+  return [dLat,dLon];
+}
+function gcj02ToWgs84(lat,lon){
+  // 中国境内迭代反算，境外直接返回
+  if(lon<72.004||lon>137.8347||lat<0.8293||lat>55.8271) return [lat,lon];
+  let wLat=lat,wLon=lon;
+  for(let i=0;i<6;i++){
+    const d=_gcjDelta(wLat,wLon);
+    wLat=lat-d[0]; wLon=lon-d[1];
+  }
+  return [wLat,wLon];
+}
+const _GEO_ADDR_CACHE={};
+function _simp(s){
+  return String(s||'').replace(/區/g,'区').replace(/縣/g,'县').replace(/鄉/g,'乡')
+    .replace(/鎮/g,'镇').replace(/街道的/g,'街道').trim();
+}
+function _formatAddress(d){
+  if(!d||typeof d!=='object') return '';
+  const parts=[];
+  const add=s=>{ s=_simp(s); if(s&&!/^[\x00-\x7F]+$/.test(s)&&!parts.includes(s)) parts.push(s); };
+  // 行政层级 4省 5市 6区县 7开发区/街道 8乡镇，优先用结构化层级拼出可读地址
+  const adm=(d.localityInfo&&Array.isArray(d.localityInfo.administrative))?d.localityInfo.administrative:[];
+  [4,5,6,7,8].forEach(lv=>{
+    adm.forEach(a=>{ if(Number(a.adminLevel)===lv && a.name) add(a.name); });
+  });
+  if(!parts.length){
+    add(d.principalSubdivision); add(d.city); add(d.locality); add(d.postcode);
+  }
+  return parts.join('');
+}
+/* 逆地理编码：输入 GCJ-02，内部转 WGS-84 查询免 Key 中文地址服务；6 秒超时，失败返回 '' */
+async function reverseGeocode(lat,lon,force){
+  const [wLat,wLon]=gcj02ToWgs84(Number(lat),Number(lon));
+  if(!isFinite(wLat)||!isFinite(wLon)) return '';
+  const key=wLat.toFixed(4)+','+wLon.toFixed(4);
+  if(!force&&Object.prototype.hasOwnProperty.call(_GEO_ADDR_CACHE,key)) return _GEO_ADDR_CACHE[key];
+  try{
+    if(typeof global.fetch!=='function') return '';
+    const url=`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${wLat.toFixed(6)}&longitude=${wLon.toFixed(6)}&localityLanguage=zh`;
+    const ctrl=new AbortController();
+    const t=setTimeout(()=>{ try{ctrl.abort();}catch(e){} },6000);
+    let r;
+    try{ r=await global.fetch(url,{signal:ctrl.signal}); }
+    finally{ clearTimeout(t); }
+    if(!r||!r.ok) return '';
+    const addr=_formatAddress(await r.json());
+    if(addr) _GEO_ADDR_CACHE[key]=addr;
+    return addr;
+  }catch(e){ return ''; }
+}
+/* 统一位置结果：{ok,lat,lon,address,accuracy,provider,source,time,mapUrl,text}
+   text 保留「（📍 位置：纬度 x，经度 y，点开地图：腾讯URI）」标准串，
+   确保 APK app.js 地图卡片正则与小程序 chat.js 位置卡片正则继续命中。 */
+async function getLocationFix(opts){
+  opts=opts||{};
   let fix=null, source='native';
   if(inCapacitor()&&global.Capacitor&&typeof global.Capacitor.nativePromise==='function'){
     try{
       const r=await global.Capacitor.nativePromise('LocationFix','getLocation',{});
       if(r&&r.ok&&typeof r.lat==='number'&&typeof r.lon==='number'){
-        fix={lat:r.lat,lon:r.lon,accuracy:r.accuracy,provider:r.provider,source:'LocationFix'};
+        fix={lat:r.lat,lon:r.lon,accuracy:r.accuracy,provider:r.provider,source:'LocationFix',time:r.time};
       }
     }catch(e){ /* 原生失败再走兜底 */ }
   }
   if(!fix&&inCapacitor()&&global.Geolocation&&typeof global.Geolocation.getCurrentPosition==='function'){
     try{
       const p=await global.Geolocation.getCurrentPosition({enableHighAccuracy:false,timeout:8000});
-      if(p&&p.coords) fix={lat:p.coords.latitude,lon:p.coords.longitude,source:'Geolocation'};
+      if(p&&p.coords) fix={lat:p.coords.latitude,lon:p.coords.longitude,source:'Geolocation',time:Date.now()};
     }catch(e){}
   }
   if(!fix){
     const g=readSavedGeo();
-    if(g){ fix={lat:g.lat,lon:g.lon,accuracy:0,provider:'saved',source:'savedGeo'}; source='saved'; }
+    if(g){ fix={lat:g.lat,lon:g.lon,accuracy:0,provider:'saved',source:'savedGeo',time:g.time||0}; source='saved'; }
   }
-  if(!fix) return {ok:false,text:'（📍 暂未获取到位置，请立即拨打电话核实）',mapUrl:''};
+  if(!fix) return {ok:false,address:'',text:'（📍 暂未获取到位置，请立即拨打电话核实）',mapUrl:''};
   const lat=Number(fix.lat).toFixed(6), lon=Number(fix.lon).toFixed(6);
   const mapUrl=mapUrlFor(lat,lon);
+  const address=opts.noAddress?'':await reverseGeocode(lat,lon,!!opts.forceAddress);
+  const prefix=address?`我在这里：${address}`:'';
   return {
-    ok:true, lat:Number(lat), lon:Number(lon), accuracy:fix.accuracy||0,
-    provider:fix.provider||'', source:fix.source||source, mapUrl,
-    text:`（📍 位置：纬度 ${lat}，经度 ${lon}，点开地图：${mapUrl}）`
+    ok:true, lat:Number(lat), lon:Number(lon), address, accuracy:fix.accuracy||0,
+    provider:fix.provider||'', source:fix.source||source, time:fix.time||0, mapUrl,
+    text:`${prefix}（📍 位置：纬度 ${lat}，经度 ${lon}，点开地图：${mapUrl}）`
   };
 }
 async function currentLocation(){
-  const f=await getLocationFix();
+  const f=await getLocationFix({noAddress:true});
   return f.ok?{lat:f.lat,lon:f.lon,accuracy:f.accuracy,provider:f.provider,source:f.source}:null;
 }
 async function sosWithLocation(){
@@ -194,5 +277,5 @@ async function init(){
   }
 }
 
-global.APK={inCapacitor,pushScreen,handleBack,scheduleReminders,currentLocation,getLocationFix,sosWithLocation,checkSilence,init};
+global.APK={inCapacitor,pushScreen,handleBack,scheduleReminders,currentLocation,getLocationFix,sosWithLocation,reverseGeocode,gcj02ToWgs84,mapUrlFor,checkSilence,init};
 })(window);
