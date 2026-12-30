@@ -2,6 +2,7 @@ package com.nuansunwa.plugin;
 
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.content.pm.PackageManager;
 import android.location.Address;
 import android.location.Geocoder;
@@ -76,15 +77,25 @@ public class LocationFix extends Plugin {
         }, "ns-location-fix").start();
     }
 
-    /* 打开系统定位设置页（老人没开定位开关时，一键跳转） */
+    /* v94：打开「暖孙娃」应用详情页（权限页），老人可在此直接看到并开启「位置信息」权限。
+       比 ACTION_LOCATION_SOURCE_SETTINGS（仅有定位总开关、国产 ROM 常不列单应用）更符合实际授权入口。 */
     @PluginMethod
     public void openSettings(final PluginCall call) {
         try {
             final Context ctx = getContext();
             if (ctx == null) { call.resolve(diag(new JSObject(), "no_context", ctx)); return; }
-            Intent it = new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
-            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(it);
+            Intent it = null;
+            try {
+                it = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + ctx.getPackageName()));
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(it);
+            } catch (Throwable e1) {
+                Log.w(TAG, "openAppDetails failed, fallback to location settings", e1);
+                Intent it2 = new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
+                it2.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(it2);
+            }
             JSObject ok = new JSObject(); ok.put("ok", true);
             call.resolve(ok);
         } catch (Throwable e) {

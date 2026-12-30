@@ -55,7 +55,7 @@ function buildLayer(){
         '<button id="ns-loc-copy" style="padding:12px 6px;border:1px solid #e6d4bf;background:#fff;color:#7a5434;border-radius:12px;font-size:15px;font-weight:800">📋 复制位置</button>'+
         '<button id="ns-loc-send" style="padding:12px 6px;border:0;background:linear-gradient(135deg,#F7A45C,#EE8434);color:#fff;border-radius:12px;font-size:15px;font-weight:800">💌 发给子女</button>'+
       '</div>'+
-      '<button id="ns-loc-settings" style="display:none;width:100%;margin-top:10px;padding:11px;border:1px solid #f0b878;background:#fff5e8;color:#c05a12;border-radius:12px;font-size:15px;font-weight:800">⚙️ 打开手机定位设置</button>'+
+      '<button id="ns-loc-settings" style="display:none;width:100%;margin-top:10px;padding:11px;border:1px solid #f0b878;background:#fff5e8;color:#c05a12;border-radius:12px;font-size:15px;font-weight:800">⚙️ 打开暖孙娃权限设置</button>'+
       '<button id="ns-loc-close" style="width:100%;margin-top:10px;padding:11px;border:0;background:#f5efe7;color:#7a5434;border-radius:12px;font-size:15px;font-weight:700">关闭</button>'+
     '</div>';
   document.body.appendChild(layer);
@@ -81,9 +81,9 @@ function renderFix(f){
   const settingsBtn=$('#ns-loc-settings',layer);
   if(!f||!f.ok){
     const reason=f&&f.reason;
-    let hint='暂时没取到位置。<br>请确认手机已开启「定位服务」，并允许暖孙娃使用位置，然后点「重新查询」。';
-    if(reason==='no_permission') hint='暖孙娃还没拿到定位权限。<br>请在系统弹窗点「允许」，或点下方「打开手机定位设置」后重新查询。';
-    else if(f&&(f.gpsEnabled===false||f.netEnabled===false)) hint='手机的定位开关没打开。<br>请点下方「打开手机定位设置」，把「位置信息」打开后重新查询。';
+    let hint='暂时没取到位置。<br>请点下方「打开暖孙娃权限设置」，把「位置信息」设为「仅使用期间允许」，再点「重新查询」。';
+    if(reason==='no_permission') hint='暖孙娃还没拿到定位权限。<br>请在系统弹窗点「允许」，或点下方「打开暖孙娃权限设置」，进「权限 → 位置信息」选「仅使用期间允许」后重新查询。';
+    else if(f&&(f.gpsEnabled===false||f.netEnabled===false)) hint='手机的定位开关没打开。<br>可从手机顶部下拉菜单打开「位置信息」，再点「重新查询」。';
     if(settingsBtn) settingsBtn.style.display='block';
     body.innerHTML='<div style="padding:18px 10px;background:#fff3ee;border:1px solid #f3c3ae;border-radius:12px;color:#b2462b;font-size:15px;line-height:1.6">'+
       hint+'</div>';

@@ -147,22 +147,22 @@ def main():
         '        registerPlugin(CapacitorUpdaterPlugin.class);\n' +
         '        super.onCreate(savedInstanceState);\n' +
         '        try {\n' +
-        '            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)\n' +
-        '                    != PackageManager.PERMISSION_GRANTED) {\n' +
-        '                ActivityCompat.requestPermissions(this,\n' +
-        '                        new String[]{Manifest.permission.RECORD_AUDIO}, MIC_PERM_REQ);\n' +
-        '            }\n' +
+        '            java.util.List<String> perms = new java.util.ArrayList<String>();\n' +
+        '            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) perms.add(Manifest.permission.RECORD_AUDIO);\n' +
+        '            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) perms.add(Manifest.permission.ACCESS_FINE_LOCATION);\n' +
+        '            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) perms.add(Manifest.permission.ACCESS_COARSE_LOCATION);\n' +
+        '            if (!perms.isEmpty()) ActivityCompat.requestPermissions(this, perms.toArray(new String[0]), MIC_PERM_REQ);\n' +
         '        } catch (Exception ignored) {}\n' +
         '    }\n' +
         '    @Override\n' +
         '    public void onResume() {\n' +
         '        super.onResume();\n' +
         '        try {\n' +
-        '            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)\n' +
-        '                    != PackageManager.PERMISSION_GRANTED) {\n' +
-        '                ActivityCompat.requestPermissions(this,\n' +
-        '                        new String[]{Manifest.permission.RECORD_AUDIO}, MIC_PERM_REQ);\n' +
-        '            }\n' +
+        '            java.util.List<String> perms = new java.util.ArrayList<String>();\n' +
+        '            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) perms.add(Manifest.permission.RECORD_AUDIO);\n' +
+        '            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) perms.add(Manifest.permission.ACCESS_FINE_LOCATION);\n' +
+        '            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) perms.add(Manifest.permission.ACCESS_COARSE_LOCATION);\n' +
+        '            if (!perms.isEmpty()) ActivityCompat.requestPermissions(this, perms.toArray(new String[0]), MIC_PERM_REQ);\n' +
         '        } catch (Exception ignored) {}\n' +
         '    }\n' +
         '    /* v44：系统返回键/手势导航返回都走这里，交给 JS 返回栈逐级退页。\n' +
