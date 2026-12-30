@@ -195,6 +195,9 @@ def main():
                       'android:exported="true"\n            android:windowSoftInputMode="adjustResize">')
     extra_perms = [
         'android.permission.RECORD_AUDIO',
+        # v92：原生 LocationFix 动态申请定位权限必须以 Manifest 声明为前提（v91 遗漏导致真机定位失败）
+        'android.permission.ACCESS_FINE_LOCATION',
+        'android.permission.ACCESS_COARSE_LOCATION',
         'android.permission.INTERNET',
         'android.permission.ACCESS_NETWORK_STATE',
         'android.permission.ACCESS_WIFI_STATE',
