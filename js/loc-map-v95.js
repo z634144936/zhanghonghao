@@ -178,8 +178,11 @@ async function handleLocClick(e){
   };
   const mode=modeEl.getAttribute('data-loc-mode')==='navi'?'navi':'view';
   if(mode==='view'){
-    // 微信/QQ 同款：先看内置全屏地图，必有反应
-    openBuiltinMap(info);
+    // v98：与「一键导航」同走已验证可用的原生唤起，直接打开地图 App 定位到该点；
+    // 一个地图 App 都没装时，才回退 App 内全屏地图页（必有反应）
+    const res=await tryNativeMap(info,'view');
+    if(res&&res.ok) return;
+    openBuiltinMap(info,'未检测到地图 App，已打开内置地图，可复制位置到地图查看');
     return;
   }
   // 一键导航：优先直接唤起地图 App；一个都没装则打开内置地图并提示

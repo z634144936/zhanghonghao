@@ -605,7 +605,7 @@ textarea.big-input{resize:vertical;min-height:70px;line-height:1.4;font-family:i
 .fam-loc-act-go{color:#fff;background:#e8873c;border-color:#e8873c}
 .fam-loc-act-go:active{background:#d5762b}
 /* v97：App 内全屏地图页（微信/QQ 点位置同款），必有反应、不依赖外部地图 App */
-.ns-loc-full{position:fixed;inset:0;z-index:99999;background:rgba(30,22,14,.62);display:flex;align-items:center;justify-content:center;padding:16px}
+.ns-loc-full{position:fixed;top:0;left:0;width:100%;height:100%;z-index:99999;background:rgba(30,22,14,.62);display:flex;align-items:center;justify-content:center;padding:16px}
 .ns-loc-sheet{width:min(94vw,420px);max-height:92vh;background:#fff;border-radius:16px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.3)}
 .ns-loc-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:#fff7ee;border-bottom:1px solid #f0e2d2;font-size:16px;color:#4a3220}
 .ns-loc-close{border:0;background:transparent;font-size:18px;color:#8a6a4a;cursor:pointer;padding:2px 6px}

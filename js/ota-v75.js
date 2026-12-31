@@ -270,13 +270,14 @@
           // 2) 从 APK 内置 assets 补齐到 bundle 目录
           setPanelTitle('正在准备画面资源…');
           return pluginCall(LITE_PLUGIN, 'prepareBundle', { id: id }).then(function (prepared) {
-            // 3) 切换到新 bundle，下次启动生效
+            // 3) 切换到新 bundle：next 必须真的成功才算安装成功，
+            //    绝不能在失败时也 setLocalVersion（否则会误报"已是最新"永远卡在旧代码）
             return call('next', { id: id }).then(function () {
               hidePanel(); setLocalVersion(ver);
               return { ok: true, version: ver, pending: true, filesCopied: prepared && prepared.filesCopied };
-            }, function () {
-              hidePanel(); setLocalVersion(ver);
-              return { ok: true, version: ver, pending: false, filesCopied: prepared && prepared.filesCopied };
+            }, function (e) {
+              hidePanel();
+              return { ok: false, reason: '切换新版本失败：' + errText(e) };
             });
           }).catch(function (e) {
             hidePanel();
@@ -306,7 +307,7 @@
           return call('download', { url: fileUrl, version: ver }).then(function (bundle) {
             var id = (bundle && (bundle.id || bundle.bundleId)) || ver;
             return call('next', { id: id }).then(function () { hidePanel(); setLocalVersion(ver); return { ok: true, version: ver, pending: true }; },
-              function () { hidePanel(); setLocalVersion(ver); return { ok: true, version: ver, pending: false }; });
+              function (e) { hidePanel(); return { ok: false, reason: '切换新版本失败：' + errText(e) }; });
           }).catch(function (e) { lastErr = errText(e); return nextSource(); });
         }).catch(function (e) { lastErr = errText(e); return nextSource(); });
     }
@@ -334,7 +335,7 @@
         return call('download', { url: urls[i++], version: ver }).then(function (bundle) {
           var id = (bundle && (bundle.id || bundle.bundleId)) || ver;
           return call('next', { id: id }).then(function () { hidePanel(); setLocalVersion(ver); return { ok: true, version: ver, pending: true }; },
-            function () { hidePanel(); setLocalVersion(ver); return { ok: true, version: ver, pending: false }; });
+            function (e) { hidePanel(); return { ok: false, reason: '切换新版本失败：' + errText(e) }; });
         }).catch(function (e) { lastErrVia = errText(e); return viaCapgo(); });
       }
       var lastErrVia = '';
@@ -403,8 +404,11 @@
         tip('发现新版本 v' + info.version + '，正在下载', 3000);
         downloadAndStage(info).then(function (r) {
           if (r.ok) {
-            tip('新版已下载，下次打开皓皓就会更新', 5000);
-            if (val) val.textContent = '已下载 v' + r.version;
+            tip('新版已下载，正在重启让新功能生效…', 5000);
+            if (val) val.textContent = '已安装 v' + r.version;
+            // v98：Capgo next() 只是标记下次启动生效，必须主动 reload 才会真正加载新 bundle，
+            // 否则用户看到"下载成功"但当前一直在旧代码里，误以为没更新进去。
+            setTimeout(function () { call('reload').catch(function () {}); }, 600);
           } else {
             if (val) val.textContent = '下载失败，点此重试';
             tip('下载失败：' + (r.reason || '未知原因') + '。请稍后重试', 7000);
