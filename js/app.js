@@ -1636,6 +1636,9 @@ function renderFamilyChat(side){
     const who=mine?'我':(m.from==='elder'?S.call:'子女');
     row.innerHTML=`<div class="fam-msgmeta">${esc(who)} · ${esc(m.time||'')}</div>${inner}`;
     body.appendChild(row);
+    // v97：显式绑定卡片点击（与文档级委托双保险，杜绝"点开没反应"）
+    const lc=row.querySelector('[data-loc-card]');
+    if(lc&&window.LocMapV95&&window.LocMapV95.bindCard) window.LocMapV95.bindCard(lc);
   });
   body.scrollTop=body.scrollHeight;
   $$('[data-voice]',body).forEach(b=>b.addEventListener('click',()=>{

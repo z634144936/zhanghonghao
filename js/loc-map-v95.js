@@ -95,31 +95,115 @@ function _closest(el,attr){
   }
   return null;
 }
-/* 文档级事件委托，动态渲染的卡片也能生效，无需 app.js 逐个绑定 */
-let _bound=false;
+function tip(msg){
+  try{ if(typeof global.toast==='function'){ global.toast(msg); return; } }catch(err){}
+  try{
+    let t=document.getElementById('ns-loc-tip');
+    if(!t){ t=document.createElement('div'); t.id='ns-loc-tip'; t.className='ns-loc-tip'; document.body.appendChild(t); }
+    t.textContent=msg; t.classList.add('show');
+    clearTimeout(t._timer); t._timer=setTimeout(function(){ t.classList.remove('show'); },2800);
+  }catch(err){}
+}
+function copyText(s){
+  try{ if(navigator.clipboard&&navigator.clipboard.writeText) return navigator.clipboard.writeText(s); }catch(err){}
+  try{
+    const ta=document.createElement('textarea'); ta.value=s;
+    ta.style.cssText='position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); }catch(err){}
+    ta.remove();
+  }catch(err){}
+}
+async function tryNativeMap(info,mode){
+  if(global.APK&&typeof global.APK.openMap==='function'){
+    try{
+      return await global.APK.openMap({lat:info.lat,lon:info.lon,title:'老人位置',address:info.address||'',mode});
+    }catch(err){}
+  }
+  return {ok:false,reason:'no_bridge'};
+}
+function closeBuiltinMap(){
+  const w=document.getElementById('ns-loc-full');
+  if(w&&w.parentNode) w.parentNode.removeChild(w);
+}
+/* v97：App 内全屏地图页（微信/QQ 点位置同款），保证点开必有反应，不依赖外部地图 App */
+function openBuiltinMap(info,hint){
+  if(typeof document==='undefined') return;
+  closeBuiltinMap();
+  const addr=info.address||'老人发来的位置';
+  const coord='纬度 '+Number(info.lat).toFixed(6)+' · 经度 '+Number(info.lon).toFixed(6);
+  const wrap=document.createElement('div');
+  wrap.className='ns-loc-full'; wrap.id='ns-loc-full';
+  wrap.innerHTML=
+    '<div class="ns-loc-sheet">'+
+      '<div class="ns-loc-head"><b>📍 老人位置</b><button type="button" class="ns-loc-close" aria-label="关闭">✕</button></div>'+
+      (hint?'<div class="ns-loc-hint">'+esc(hint)+'</div>':'')+
+      '<div class="ns-loc-mapbox">'+staticMapHtml(info.lat,info.lon)+'</div>'+
+      '<div class="ns-loc-body">'+
+        '<div class="ns-loc-addr">'+esc(addr)+'</div>'+
+        '<div class="ns-loc-coord">'+coord+'</div>'+
+      '</div>'+
+      '<div class="ns-loc-btns">'+
+        '<button type="button" class="ns-loc-nav">🧭 一键导航</button>'+
+        '<button type="button" class="ns-loc-copy">📋 复制位置</button>'+
+      '</div>'+
+      (info.url?'<a class="ns-loc-web" href="'+esc(info.url)+'" target="_system">🌐 用浏览器打开地图</a>':'')+
+    '</div>';
+  document.body.appendChild(wrap);
+  const q=s=>wrap.querySelector(s);
+  q('.ns-loc-close').addEventListener('click',closeBuiltinMap);
+  wrap.addEventListener('click',function(e){ if(e.target===wrap) closeBuiltinMap(); });
+  q('.ns-loc-copy').addEventListener('click',function(){
+    copyText(addr+' '+coord+(info.url?' '+info.url:''));
+    tip('已复制位置，可粘贴到地图 App 搜索');
+  });
+  q('.ns-loc-nav').addEventListener('click',async function(){
+    const res=await tryNativeMap(info,'navi');
+    if(res&&res.ok){ closeBuiltinMap(); tip('已打开地图导航'); }
+    else tip('未安装腾讯/高德/百度地图，可复制位置到地图导航');
+  });
+}
+
+async function handleLocClick(e){
+  if(e.__nsLocHandled) return;
+  const modeEl=_closest(e.target,'data-loc-mode');
+  if(!modeEl) return;
+  const card=_closest(e.target,'data-loc-card');
+  if(!card) return;
+  e.__nsLocHandled=true;
+  e.preventDefault(); e.stopPropagation();
+  const info={
+    lat:Number(card.getAttribute('data-lat')), lon:Number(card.getAttribute('data-lon')),
+    address:card.getAttribute('data-addr')||'老人位置', url:card.getAttribute('data-url')||''
+  };
+  const mode=modeEl.getAttribute('data-loc-mode')==='navi'?'navi':'view';
+  if(mode==='view'){
+    // 微信/QQ 同款：先看内置全屏地图，必有反应
+    openBuiltinMap(info);
+    return;
+  }
+  // 一键导航：优先直接唤起地图 App；一个都没装则打开内置地图并提示
+  const res=await tryNativeMap(info,'navi');
+  if(res&&res.ok){ tip('已打开地图导航'); return; }
+  openBuiltinMap(info,'未检测到地图 App，可查看位置或复制后到地图导航');
+}
+function bindCard(card){
+  if(!card||card.__nsLocBound) return;
+  card.__nsLocBound=true;
+  card.addEventListener('click',handleLocClick,false);
+}
+/* 双保险：文档级委托 + 卡片自身直接绑定（MutationObserver 覆盖动态渲染） */
 function bind(){
-  if(_bound||typeof document==='undefined') return;
-  _bound=true;
-  document.addEventListener('click',function(e){
-    const modeEl=_closest(e.target,'data-loc-mode');
-    if(!modeEl) return;
-    const card=_closest(e.target,'data-loc-card');
-    if(!card) return;
-    e.preventDefault(); e.stopPropagation();
-    const lat=Number(card.getAttribute('data-lat')), lon=Number(card.getAttribute('data-lon'));
-    const addr=card.getAttribute('data-addr')||'老人位置';
-    const url=card.getAttribute('data-url')||'';
-    const mode=modeEl.getAttribute('data-loc-mode')==='navi'?'navi':'view';
-    let done=false;
-    if(global.APK&&typeof global.APK.openMap==='function'){
-      done=global.APK.openMap({lat,lon,title:'老人位置',address:addr,mode});
-      if(done&&typeof done.then==='function') done.catch(function(){});
-      done=true;
-    }
-    if(!done&&url){ try{ global.open(url,'_blank'); }catch(err){} }
-  },false);
+  if(typeof document==='undefined') return;
+  document.addEventListener('click',handleLocClick,false);
+  Array.prototype.forEach.call(document.querySelectorAll('[data-loc-card]'),bindCard);
 }
 bind();
+if(typeof MutationObserver!=='undefined'&&typeof document!=='undefined'&&document.body){
+  new MutationObserver(function(){
+    Array.prototype.forEach.call(document.querySelectorAll('[data-loc-card]'),bindCard);
+  }).observe(document.body,{childList:true,subtree:true});
+}
 
-global.LocMapV95={parseLocText,staticMapHtml,render,bind};
+global.LocMapV95={parseLocText,staticMapHtml,render,bind,bindCard,openBuiltinMap};
 })(window);

@@ -134,43 +134,37 @@ public class LocationFix extends Plugin {
             final String bdLat = String.format(java.util.Locale.US, "%.6f", bd[0]);
             final String bdLon = String.format(java.util.Locale.US, "%.6f", bd[1]);
 
-            String[] candidates = new String[]{
-                navi
+            /* v97：直接 try startActivity 逐个唤起，不依赖 resolveActivity
+               （国产 ROM / Android 11+ 包可见性限制下 resolveActivity 常误判 null 导致"点开没反应"）。
+               私有 scheme 唯一命中地图 App，不弹「使用以下方式打开」浏览器选择器。 */
+            String[][] candidates = new String[][]{
+                { "qqmap", navi
                     ? "qqmap://map/routeplan?type=drive&to=" + title + "&tocoord=" + lat + "," + lon + "&referer=nuansunwa"
-                    : "qqmap://map/marker?marker=coord:" + lat + "," + lon + ";title:" + title + ";addr:" + addr + "&referer=nuansunwa",
-                navi
+                    : "qqmap://map/marker?marker=coord:" + lat + "," + lon + ";title:" + title + ";addr:" + addr + "&referer=nuansunwa" },
+                { "androidamap", navi
                     ? "androidamap://navi?sourceApplication=nuansunwa&poiname=" + title + "&lat=" + lat + "&lon=" + lon + "&dev=0&style=2"
-                    : "androidamap://viewMap?sourceApplication=nuansunwa&poiname=" + title + "&lat=" + lat + "&lon=" + lon + "&dev=0",
-                navi
+                    : "androidamap://viewMap?sourceApplication=nuansunwa&poiname=" + title + "&lat=" + lat + "&lon=" + lon + "&dev=0" },
+                { "baidumap", navi
                     ? "baidumap://map/direction?destination=latlng:" + bdLat + "," + bdLon + "|name:" + title + "&mode=driving&src=nuansunwa"
-                    : "baidumap://map/marker?location=" + bdLat + "," + bdLon + "&title=" + title + "&content=" + addr + "&src=nuansunwa",
-                "geo:" + lat + "," + lon + "?q=" + lat + "," + lon + "(" + title + ")"
+                    : "baidumap://map/marker?location=" + bdLat + "," + bdLon + "&title=" + title + "&content=" + addr + "&src=nuansunwa" }
             };
-            String used = "fallback_web";
-            for (String u : candidates) {
+            for (String[] c : candidates) {
                 try {
-                    Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
+                    Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(c[1]));
                     it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    if (it.resolveActivity(ctx.getPackageManager()) != null) {
-                        ctx.startActivity(it);
-                        used = u.substring(0, u.indexOf("://"));
-                        break;
-                    }
+                    ctx.startActivity(it);
+                    JSObject ok = new JSObject();
+                    ok.put("ok", true);
+                    ok.put("by", c[0]);
+                    ok.put("mode", navi ? "navi" : "view");
+                    call.resolve(ok);
+                    return;
                 } catch (Throwable e) {
-                    Log.w(TAG, "openMap candidate failed: " + u, e);
+                    Log.w(TAG, "openMap " + c[0] + " unavailable", e);
                 }
             }
-            if ("fallback_web".equals(used)) {
-                String web = "https://apis.map.qq.com/uri/v1/marker?marker=coord:" + lat + "," + lon + ";title:" + title;
-                Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(web));
-                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(it);
-            }
-            JSObject r = new JSObject();
-            r.put("ok", true);
-            r.put("by", used);
-            r.put("mode", navi ? "navi" : "view");
-            call.resolve(r);
+            // 一个地图 App 都没装：返回 no_map_app，前端打开内置全屏地图页，绝不弹浏览器选择器
+            call.resolve(noMapResult("no_map_app"));
         } catch (Throwable e) {
             Log.w(TAG, "openMap failed", e);
             call.resolve(noMapResult("cannot_open_map"));

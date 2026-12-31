@@ -604,6 +604,24 @@ textarea.big-input{resize:vertical;min-height:70px;line-height:1.4;font-family:i
 .fam-loc-act:active{background:#ffe9d2}
 .fam-loc-act-go{color:#fff;background:#e8873c;border-color:#e8873c}
 .fam-loc-act-go:active{background:#d5762b}
+/* v97：App 内全屏地图页（微信/QQ 点位置同款），必有反应、不依赖外部地图 App */
+.ns-loc-full{position:fixed;inset:0;z-index:99999;background:rgba(30,22,14,.62);display:flex;align-items:center;justify-content:center;padding:16px}
+.ns-loc-sheet{width:min(94vw,420px);max-height:92vh;background:#fff;border-radius:16px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+.ns-loc-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:#fff7ee;border-bottom:1px solid #f0e2d2;font-size:16px;color:#4a3220}
+.ns-loc-close{border:0;background:transparent;font-size:18px;color:#8a6a4a;cursor:pointer;padding:2px 6px}
+.ns-loc-hint{padding:8px 14px;background:#fff3e4;color:#b45610;font-size:12px;line-height:1.4}
+.ns-loc-mapbox{position:relative;height:300px;overflow:hidden;flex:none}
+.ns-loc-mapbox .fam-loc-map{height:300px}
+.ns-loc-body{padding:12px 14px 4px;text-align:left}
+.ns-loc-body .fam-loc-addr{font-size:16px;font-weight:800;color:#4a3220;line-height:1.45;word-break:break-all}
+.ns-loc-body .ns-loc-coord{font-size:12px;color:#9a8470;margin-top:5px}
+.ns-loc-btns{display:flex;gap:10px;padding:10px 14px 12px}
+.ns-loc-btns button{flex:1;font:inherit;font-size:14px;font-weight:700;border-radius:10px;padding:10px 4px;cursor:pointer;border:1px solid #f0dcc6;-webkit-tap-highlight-color:transparent}
+.ns-loc-nav{color:#fff;background:#e8873c;border-color:#e8873c}
+.ns-loc-copy{color:#8a5a2b;background:#fff6ec}
+.ns-loc-web{display:block;text-align:center;font-size:12px;color:#9a8470;padding:0 14px 14px;text-decoration:none}
+.ns-loc-tip{position:fixed;left:50%;bottom:80px;transform:translateX(-50%) translateY(10px);z-index:100000;background:rgba(40,30,20,.9);color:#fff;font-size:13px;padding:9px 16px;border-radius:20px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:86vw;text-align:center}
+.ns-loc-tip.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .fam-photo{max-width:100%;max-height:240px;border-radius:14px;border:1px solid var(--line);display:block;cursor:zoom-in}
 .fam-voice{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 16px;font-size:15px;color:var(--brown);max-width:100%;text-align:left;cursor:pointer}
 .fam-chat-row.mine .fam-voice{background:var(--orange);border-color:var(--orange);color:#fff}

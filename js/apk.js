@@ -224,13 +224,15 @@ async function openLocationSettings(){
   try{ const r=await global.Capacitor.nativePromise('LocationFix','openSettings',{}); return !!(r&&r.ok); }
   catch(e){ return false; }
 }
-/* v96：像微信/QQ 一样直接唤起导航地图 App（腾讯→高德→百度→geo），
+/* v96/v97：像微信/QQ 一样直接唤起导航地图 App（腾讯→高德→百度），
    不再走 target=_system 打开 https 触发「使用以下方式打开」浏览器选择器。
-   opts:{lat,lon,title,address,mode:'view'|'navi'}；H5 环境降级打开腾讯地图网页。 */
+   opts:{lat,lon,title,address,mode:'view'|'navi'}
+   返回 {ok,by,mode,reason}：ok=false 时由前端打开内置全屏地图页兜底，
+   绝不静默 window.open（Capacitor WebView 会吞掉 _blank，表现为"点开没反应"）。 */
 async function openMap(opts){
   opts=opts||{};
   const lat=Number(opts.lat), lon=Number(opts.lon);
-  if(!isFinite(lat)||!isFinite(lon)) return false;
+  if(!isFinite(lat)||!isFinite(lon)) return {ok:false,reason:'bad_coord'};
   const payload={
     lat, lon,
     title:String(opts.title||'老人位置').slice(0,60),
@@ -240,13 +242,11 @@ async function openMap(opts){
   if(inCapacitor()&&global.Capacitor&&typeof global.Capacitor.nativePromise==='function'){
     try{
       const r=await global.Capacitor.nativePromise('LocationFix','openMap',payload);
-      if(r&&r.ok) return true;
-    }catch(e){}
+      if(r&&r.ok) return {ok:true,by:r.by||'',mode:payload.mode};
+      return {ok:false,reason:(r&&r.reason)||'native_failed',mode:payload.mode};
+    }catch(e){ return {ok:false,reason:'bridge_error',mode:payload.mode}; }
   }
-  try{
-    global.open(mapUrlFor(lat,lon,payload.title),'_blank');
-    return true;
-  }catch(e){ return false; }
+  return {ok:false,reason:'not_native',mode:payload.mode};
 }
 /* 统一位置结果：{ok,lat,lon,address,accuracy,provider,source,time,mapUrl,text,coarse,reason,gpsEnabled,netEnabled,hasPermission}
    兜底顺序：原生 LocationFix → WebView Geolocation → 上次保存 → IP 定位。
