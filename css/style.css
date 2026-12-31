@@ -598,7 +598,12 @@ textarea.big-input{resize:vertical;min-height:70px;line-height:1.4;font-family:i
 .fam-loc-addr{font-size:15px;font-weight:800;color:#4a3220;line-height:1.45;word-break:break-all}
 .fam-loc-coarse{display:inline-block;margin-left:6px;font-size:11px;font-weight:600;color:#c05a12;background:#fff3e4;border-radius:5px;padding:1px 5px;vertical-align:middle}
 .fam-loc-coord{font-size:12px;color:#9a8470;margin-top:4px}
-.fam-loc-go{font-size:13px;color:#d9762b;font-weight:700;margin-top:6px}
+.fam-loc-tap{cursor:pointer}
+.fam-loc-actions{display:flex;gap:8px;margin-top:8px}
+.fam-loc-act{flex:1;font:inherit;font-size:13px;font-weight:700;color:#8a5a2b;background:#fff6ec;border:1px solid #f0dcc6;border-radius:8px;padding:6px 4px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.fam-loc-act:active{background:#ffe9d2}
+.fam-loc-act-go{color:#fff;background:#e8873c;border-color:#e8873c}
+.fam-loc-act-go:active{background:#d5762b}
 .fam-photo{max-width:100%;max-height:240px;border-radius:14px;border:1px solid var(--line);display:block;cursor:zoom-in}
 .fam-voice{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 16px;font-size:15px;color:var(--brown);max-width:100%;text-align:left;cursor:pointer}
 .fam-chat-row.mine .fam-voice{background:var(--orange);border-color:var(--orange);color:#fff}

@@ -36,6 +36,8 @@ import java.util.concurrent.atomic.AtomicReference;
  *      等待期间每秒轮询 lastKnown（应对国产 ROM 不触发 listener 回调）、返回权限/GPS 开关
  *      诊断字段、返回 WGS-84 原始坐标、尝试系统 Geocoder 取中文地址，并新增 openSettings。
  *      前端在原生拿不到坐标时还有 IP 定位兜底，绝不出现"完全没位置"。
+ * v96：新增 openMap——像微信/QQ 一样用地图 App 私有 scheme 直接唤起腾讯/高德/百度地图
+ *      定位到目标点或一键导航，避免 ACTION_VIEW(https) 弹出「使用以下方式打开」浏览器选择器。
  */
 @CapacitorPlugin(name = "LocationFix")
 public class LocationFix extends Plugin {
@@ -103,6 +105,91 @@ public class LocationFix extends Plugin {
             JSObject r = new JSObject(); r.put("ok", false); r.put("reason", "cannot_open_settings");
             call.resolve(r);
         }
+    }
+
+    /* v96：像微信/QQ 一样直接唤起导航地图 App，不弹「使用以下方式打开」浏览器选择器。
+       按优先级尝试已安装的地图 App 私有 scheme：
+         腾讯地图 qqmap://（微信/QQ 同系，GCJ-02）→ 高德 androidamap://（GCJ-02）
+         → 百度 baidumap://（BD-09，先做偏移转换）→ geo: → 腾讯地图网页兜底。
+       mode=view 打开点位详情（地图 App 内自带「到这去/导航」按钮），
+       mode=navi 直接发起驾车导航路线。
+       入参 lat/lon 为 GCJ-02（与消息里的坐标、小程序 wx.openLocation 一致）。 */
+    @PluginMethod
+    public void openMap(final PluginCall call) {
+        try {
+            final Context ctx = getContext();
+            if (ctx == null) { call.resolve(noMapResult("no_context")); return; }
+            final Double latObj = call.getDouble("lat");
+            final Double lonObj = call.getDouble("lon");
+            if (latObj == null || lonObj == null) { call.resolve(noMapResult("bad_coord")); return; }
+            final double lat = latObj;
+            final double lon = lonObj;
+            if (!Double.isFinite(lat) || !Double.isFinite(lon) || Math.abs(lat) < 0.01 || Math.abs(lon) < 0.01) {
+                call.resolve(noMapResult("bad_coord")); return;
+            }
+            final String title = Uri.encode(call.getString("title", "老人位置"));
+            final String addr = Uri.encode(call.getString("address", ""));
+            final boolean navi = "navi".equals(call.getString("mode", "view"));
+            final double[] bd = gcj02ToBd09(lat, lon);
+            final String bdLat = String.format(java.util.Locale.US, "%.6f", bd[0]);
+            final String bdLon = String.format(java.util.Locale.US, "%.6f", bd[1]);
+
+            String[] candidates = new String[]{
+                navi
+                    ? "qqmap://map/routeplan?type=drive&to=" + title + "&tocoord=" + lat + "," + lon + "&referer=nuansunwa"
+                    : "qqmap://map/marker?marker=coord:" + lat + "," + lon + ";title:" + title + ";addr:" + addr + "&referer=nuansunwa",
+                navi
+                    ? "androidamap://navi?sourceApplication=nuansunwa&poiname=" + title + "&lat=" + lat + "&lon=" + lon + "&dev=0&style=2"
+                    : "androidamap://viewMap?sourceApplication=nuansunwa&poiname=" + title + "&lat=" + lat + "&lon=" + lon + "&dev=0",
+                navi
+                    ? "baidumap://map/direction?destination=latlng:" + bdLat + "," + bdLon + "|name:" + title + "&mode=driving&src=nuansunwa"
+                    : "baidumap://map/marker?location=" + bdLat + "," + bdLon + "&title=" + title + "&content=" + addr + "&src=nuansunwa",
+                "geo:" + lat + "," + lon + "?q=" + lat + "," + lon + "(" + title + ")"
+            };
+            String used = "fallback_web";
+            for (String u : candidates) {
+                try {
+                    Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
+                    it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    if (it.resolveActivity(ctx.getPackageManager()) != null) {
+                        ctx.startActivity(it);
+                        used = u.substring(0, u.indexOf("://"));
+                        break;
+                    }
+                } catch (Throwable e) {
+                    Log.w(TAG, "openMap candidate failed: " + u, e);
+                }
+            }
+            if ("fallback_web".equals(used)) {
+                String web = "https://apis.map.qq.com/uri/v1/marker?marker=coord:" + lat + "," + lon + ";title:" + title;
+                Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(web));
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(it);
+            }
+            JSObject r = new JSObject();
+            r.put("ok", true);
+            r.put("by", used);
+            r.put("mode", navi ? "navi" : "view");
+            call.resolve(r);
+        } catch (Throwable e) {
+            Log.w(TAG, "openMap failed", e);
+            call.resolve(noMapResult("cannot_open_map"));
+        }
+    }
+
+    private JSObject noMapResult(String reason) {
+        JSObject r = new JSObject();
+        r.put("ok", false);
+        r.put("reason", reason);
+        return r;
+    }
+
+    /* GCJ-02 → BD-09（百度地图坐标系），供 baidumap:// URI 使用 */
+    private static double[] gcj02ToBd09(double lat, double lon) {
+        double x = lon, y = lat;
+        double z = Math.sqrt(x * x + y * y) + 0.00002 * Math.sin(y * Math.PI * 3000.0 / 180.0);
+        double theta = Math.atan2(y, x) + 0.000003 * Math.cos(x * Math.PI * 3000.0 / 180.0);
+        return new double[]{ z * Math.sin(theta) + 0.006, z * Math.cos(theta) + 0.0065 };
     }
 
     /* 附加诊断字段，便于前端提示用户具体该怎么处理 */

@@ -238,6 +238,18 @@ def main():
             '    </queries>\n'
         )
         s = s.replace('</manifest>', queries + '</manifest>')
+    # v96：Android 11+ (targetSdk>=30) 查询第三方 Intent 处理器需在 <queries> 声明，
+    # 否则 LocationFix.openMap 的 resolveActivity 对腾讯/高德/百度/geo scheme 恒返回 null。
+    if 'android:scheme="qqmap"' not in s:
+        map_queries = ''
+        for scheme in ('qqmap', 'androidamap', 'baidumap', 'geo'):
+            map_queries += (
+                '        <intent>\n'
+                '            <action android:name="android.intent.action.VIEW" />\n'
+                '            <data android:scheme="%s" />\n'
+                '        </intent>\n' % scheme
+            )
+        s = s.replace('    </queries>', map_queries + '    </queries>', 1)
     with open(p, 'w', encoding='utf-8') as f:
         f.write(s)
     print('Manifest patched')

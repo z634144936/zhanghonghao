@@ -62,26 +62,64 @@ function staticMapHtml(lat,lon){
   return '<div class="fam-loc-map">'+
       '<div class="fam-loc-tiles" style="left:calc(50% - '+ox.toFixed(1)+'px);top:calc(50% - '+oy.toFixed(1)+'px)">'+tiles+'</div>'+
       '<div class="fam-loc-pin-wrap">'+pin+'</div>'+
-      '<div class="fam-loc-map-badge">📍 老人位置 · 点开导航</div>'+
+      '<div class="fam-loc-map-badge">📍 老人位置 · 点开地图</div>'+
     '</div>';
 }
 
-/* 返回 {card, rest}；card 为卡片 HTML，rest 为卡片外需保留的正文 */
+/* 返回 {card, rest}；card 为卡片 HTML，rest 为卡片外需保留的正文
+   v96：不再用 <a target="_system"> 打开 https 地图网页（会弹浏览器选择器），
+   改为可点击区域 + 原生 openMap 直接唤起腾讯/高德/百度地图 App（微信/QQ 同款）。 */
 function render(text){
   const loc=parseLocText(text);
   if(!loc) return null;
   const addr=loc.address||'老人发来的位置';
   const coord='纬度 '+loc.lat.toFixed(6)+' · 经度 '+loc.lon.toFixed(6);
-  const card='<a class="fam-loc-card" href="'+esc(loc.mapUrl)+'" target="_system">'+
-      staticMapHtml(loc.lat,loc.lon)+
+  const card='<div class="fam-loc-card" data-loc-card="1" data-lat="'+loc.lat.toFixed(6)+'" data-lon="'+loc.lon.toFixed(6)+'" data-addr="'+esc(addr)+'" data-url="'+esc(loc.mapUrl)+'">'+
+      '<div class="fam-loc-tap" data-loc-mode="view">'+staticMapHtml(loc.lat,loc.lon)+'</div>'+
       '<div class="fam-loc-info">'+
         '<div class="fam-loc-addr">'+esc(addr)+(loc.coarse?'<span class="fam-loc-coarse">大致位置</span>':'')+'</div>'+
         '<div class="fam-loc-coord">'+coord+'</div>'+
-        '<div class="fam-loc-go">🗺 点开地图导航 ›</div>'+
+        '<div class="fam-loc-actions">'+
+          '<button type="button" class="fam-loc-act" data-loc-mode="view">🗺 查看地图</button>'+
+          '<button type="button" class="fam-loc-act fam-loc-act-go" data-loc-mode="navi">🧭 一键导航 ›</button>'+
+        '</div>'+
       '</div>'+
-    '</a>';
+    '</div>';
   return {card,rest:loc.rest||''};
 }
 
-global.LocMapV95={parseLocText,staticMapHtml,render};
+function _closest(el,attr){
+  while(el&&el.getAttribute){
+    if(el.hasAttribute&&el.hasAttribute(attr)) return el;
+    el=el.parentElement;
+  }
+  return null;
+}
+/* 文档级事件委托，动态渲染的卡片也能生效，无需 app.js 逐个绑定 */
+let _bound=false;
+function bind(){
+  if(_bound||typeof document==='undefined') return;
+  _bound=true;
+  document.addEventListener('click',function(e){
+    const modeEl=_closest(e.target,'data-loc-mode');
+    if(!modeEl) return;
+    const card=_closest(e.target,'data-loc-card');
+    if(!card) return;
+    e.preventDefault(); e.stopPropagation();
+    const lat=Number(card.getAttribute('data-lat')), lon=Number(card.getAttribute('data-lon'));
+    const addr=card.getAttribute('data-addr')||'老人位置';
+    const url=card.getAttribute('data-url')||'';
+    const mode=modeEl.getAttribute('data-loc-mode')==='navi'?'navi':'view';
+    let done=false;
+    if(global.APK&&typeof global.APK.openMap==='function'){
+      done=global.APK.openMap({lat,lon,title:'老人位置',address:addr,mode});
+      if(done&&typeof done.then==='function') done.catch(function(){});
+      done=true;
+    }
+    if(!done&&url){ try{ global.open(url,'_blank'); }catch(err){} }
+  },false);
+}
+bind();
+
+global.LocMapV95={parseLocText,staticMapHtml,render,bind};
 })(window);

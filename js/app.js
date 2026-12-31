@@ -1626,9 +1626,9 @@ function renderFamilyChat(side){
         locCard=locV95.card;
         txt=locV95.rest?`<div class="fam-bubble">${esc(locV95.rest)}</div>`:'';
       }else{
-        // v85 兼容兜底：SOS 位置紧凑显示成可点击地图链接（腾讯地图 GCJ-02）
+        // v85 兼容兜底：SOS 位置紧凑显示成可点击地图链接（v96 同样走原生 openMap 直达地图 App）
         txt=txt.replace(/（📍 位置：纬度 ([\d.]+)，经度 ([\d.]+)，点开地图：https:\/\/apis\.map\.qq\.com\/uri\/v1\/marker\?[^）]*）/g,
-          '<a class="fam-maplink" href="https://apis.map.qq.com/uri/v1/marker?marker=coord:$1,$2;title:老人求助位置" target="_system">📍 老人位置：纬度 $1，经度 $2（点开地图）</a>');
+          '<a class="fam-maplink" href="#" data-loc-card="1" data-lat="$1" data-lon="$2" data-addr="老人位置" data-url="https://apis.map.qq.com/uri/v1/marker?marker=coord:$1,$2;title:老人求助位置" data-loc-mode="view">📍 老人位置：纬度 $1，经度 $2（点开地图）</a>');
         txt=txt?`<div class="fam-bubble">${txt}</div>`:'';
       }
       inner=(txt||'')+locCard;

@@ -224,6 +224,30 @@ async function openLocationSettings(){
   try{ const r=await global.Capacitor.nativePromise('LocationFix','openSettings',{}); return !!(r&&r.ok); }
   catch(e){ return false; }
 }
+/* v96：像微信/QQ 一样直接唤起导航地图 App（腾讯→高德→百度→geo），
+   不再走 target=_system 打开 https 触发「使用以下方式打开」浏览器选择器。
+   opts:{lat,lon,title,address,mode:'view'|'navi'}；H5 环境降级打开腾讯地图网页。 */
+async function openMap(opts){
+  opts=opts||{};
+  const lat=Number(opts.lat), lon=Number(opts.lon);
+  if(!isFinite(lat)||!isFinite(lon)) return false;
+  const payload={
+    lat, lon,
+    title:String(opts.title||'老人位置').slice(0,60),
+    address:String(opts.address||'').slice(0,120),
+    mode:opts.mode==='navi'?'navi':'view'
+  };
+  if(inCapacitor()&&global.Capacitor&&typeof global.Capacitor.nativePromise==='function'){
+    try{
+      const r=await global.Capacitor.nativePromise('LocationFix','openMap',payload);
+      if(r&&r.ok) return true;
+    }catch(e){}
+  }
+  try{
+    global.open(mapUrlFor(lat,lon,payload.title),'_blank');
+    return true;
+  }catch(e){ return false; }
+}
 /* 统一位置结果：{ok,lat,lon,address,accuracy,provider,source,time,mapUrl,text,coarse,reason,gpsEnabled,netEnabled,hasPermission}
    兜底顺序：原生 LocationFix → WebView Geolocation → 上次保存 → IP 定位。
    text 保留「（📍 位置：纬度 x，经度 y，点开地图：腾讯URI）」标准串，
@@ -336,5 +360,5 @@ async function init(){
   }
 }
 
-global.APK={inCapacitor,pushScreen,handleBack,scheduleReminders,currentLocation,getLocationFix,sosWithLocation,reverseGeocode,gcj02ToWgs84,wgs84ToGcj02,ipLocation,openLocationSettings,mapUrlFor,checkSilence,init};
+global.APK={inCapacitor,pushScreen,handleBack,scheduleReminders,currentLocation,getLocationFix,sosWithLocation,reverseGeocode,gcj02ToWgs84,wgs84ToGcj02,ipLocation,openLocationSettings,openMap,mapUrlFor,checkSilence,init};
 })(window);
