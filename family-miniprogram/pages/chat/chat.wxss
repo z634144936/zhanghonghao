@@ -24,13 +24,26 @@
 .msg-video { width: 420rpx; max-width: 100%; border-radius: 16rpx; background: #000; }
 .loc-card {
     margin-top: 12rpx;
-    background: #fff5e8;
-    border: 2rpx solid #f0b878;
-    border-radius: 16rpx;
-    padding: 18rpx 24rpx;
+    width: 440rpx;
+    max-width: 100%;
+    background: #fff;
+    border: 1rpx solid #e8e2da;
+    border-radius: 18rpx;
+    overflow: hidden;
+    box-shadow: 0 4rpx 18rpx rgba(90, 60, 30, .1);
 }
-.loc-title { font-size: 28rpx; font-weight: 700; color: #c05a12; }
-.loc-coord { font-size: 22rpx; color: #a85a10; margin-top: 6rpx; }
+.loc-map-wrap { position: relative; width: 100%; height: 300rpx; background: #eef3e8; overflow: hidden; }
+.loc-map { width: 100%; height: 100%; }
+.loc-map-badge {
+    position: absolute; left: 16rpx; bottom: 16rpx;
+    background: rgba(40, 30, 20, .76); color: #fff;
+    font-size: 20rpx; font-weight: 700; padding: 8rpx 16rpx; border-radius: 10rpx;
+}
+.loc-info { padding: 20rpx 24rpx 22rpx; }
+.loc-title { font-size: 28rpx; font-weight: 700; color: #3a2a1c; line-height: 1.45; word-break: break-all; }
+.loc-coarse { display: inline-block; margin-left: 10rpx; font-size: 20rpx; font-weight: 600; color: #c05a12; background: #fff3e4; border-radius: 8rpx; padding: 2rpx 10rpx; vertical-align: middle; }
+.loc-coord { font-size: 22rpx; color: #a08b76; margin-top: 8rpx; }
+.loc-go { font-size: 24rpx; color: #d9762b; font-weight: 700; margin-top: 12rpx; }
 
 .input-bar {
     display: flex;

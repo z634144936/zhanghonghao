@@ -149,18 +149,27 @@ Page({
                 } else if (m.videoPath && signedMap[m.videoPath]) {
                     video = signedMap[m.videoPath]
                 }
-                // v85：解析 SOS 求助消息里的经纬度（腾讯地图 GCJ-02），显示可点击位置卡片
+                // v95：解析位置消息（腾讯地图 GCJ-02），提取详细地址 + 坐标，渲染微信风格地图卡片
                 let location = null
-                const rawText = m.text || ''
-                const locMatch = rawText.match(/纬度\s*(\d+\.\d+)[，,]\s*经度\s*(\d+\.\d+)/)
+                let rawText = m.text || ''
+                const locIdx = rawText.indexOf('（📍')
+                const locMatch = rawText.match(/（📍\s*位置(?:（[^）]*）)?：纬度\s*(\d+\.\d+)[，,]\s*经度\s*(\d+\.\d+)/)
+                    || rawText.match(/纬度\s*(\d+\.\d+)[，,]\s*经度\s*(\d+\.\d+)/)
                     || rawText.match(/coord:(\d+\.\d+),(\d+\.\d+)/)
                 if (locMatch) {
+                    const lat = parseFloat(locMatch[1]), lng = parseFloat(locMatch[2])
+                    const head = locIdx >= 0 ? rawText.slice(0, locIdx).trim() : ''
+                    const coarse = /（网络大致位置）|（大致位置）/.test(head)
+                    let address = head.replace(/^我在这里[:：]\s*/, '').replace(/（网络大致位置）|（大致位置）/g, '').trim()
+                    let bodyText = ''
+                    if (!address || address === '我需要帮助') address = ''
+                    else if (!/^我在这里[:：]/.test(head)) { bodyText = head; address = '' }
                     location = {
-                        lat: parseFloat(locMatch[1]),
-                        lng: parseFloat(locMatch[2]),
+                        lat, lng, address, coarse,
+                        markers: [{ id: 1, latitude: lat, longitude: lng, iconPath: '/images/loc-marker.png', width: 28, height: 40 }],
                     }
-                    // 位置单独用地图卡片展示，正文不再刷一长串坐标链接
-                    rawText = rawText.replace(/（📍\s*位置：[^）]*）/, '').trim()
+                    // 位置单独用地图卡片展示，正文不再刷坐标和重复地址
+                    rawText = bodyText
                 }
                 return {
                     id: m.id || msgId(),
@@ -304,16 +313,18 @@ Page({
         if (url) wx.previewImage({ urls: [url], current: url })
     },
 
-    /* v85：点击求助位置卡片，用微信内置腾讯地图打开（GCJ-02 坐标，合规地图源） */
+    /* v95：点击位置卡片，用微信内置腾讯地图打开（GCJ-02 坐标，合规地图源，带详细地址） */
     openLocation(e) {
-        const lat = Number(e.currentTarget.dataset.lat)
-        const lng = Number(e.currentTarget.dataset.lng)
+        const d = e.currentTarget.dataset || {}
+        const lat = Number(d.lat)
+        const lng = Number(d.lng)
         if (!isFinite(lat) || !isFinite(lng)) return
+        const addr = d.address || '老人发来的位置'
         wx.openLocation({
             latitude: lat,
             longitude: lng,
-            name: '老人求助位置',
-            address: '老人发来的求助定位',
+            name: addr,
+            address: addr,
             scale: 16,
         })
     },

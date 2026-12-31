@@ -586,6 +586,19 @@ textarea.big-input{resize:vertical;min-height:70px;line-height:1.4;font-family:i
 .fam-chat-row.mine .fam-bubble{background:var(--orange);border-color:var(--orange);color:#fff;border-radius:16px 16px 4px 16px}
 .fam-maplink{display:inline-block;margin-top:6px;padding:6px 10px;background:#fff5e8;border:1px solid #f0b878;border-radius:10px;color:#c05a12;font-weight:700;text-decoration:none;font-size:15px}
 .fam-chat-row.mine .fam-maplink{background:rgba(255,255,255,.92);color:#c05a12;border-color:#fff}
+/* v95：微信风格位置卡片（静态地图缩略图 + 详细地址） */
+.fam-loc-card{display:block;width:294px;max-width:100%;margin-top:4px;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;text-decoration:none;color:var(--brown);box-shadow:0 2px 10px rgba(90,60,30,.08)}
+.fam-loc-map{position:relative;width:100%;height:150px;overflow:hidden;background:linear-gradient(135deg,#e8f0e4,#dfe9f2)}
+.fam-loc-tiles{position:absolute;width:0;height:0}
+.fam-loc-tile{position:absolute;width:256px;height:256px;max-width:none;display:block;pointer-events:none}
+.fam-loc-pin-wrap{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);pointer-events:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+.fam-loc-pin{display:block}
+.fam-loc-map-badge{position:absolute;left:8px;bottom:8px;background:rgba(40,30,20,.76);color:#fff;font-size:11px;font-weight:700;padding:4px 9px;border-radius:8px;pointer-events:none}
+.fam-loc-info{padding:10px 12px 11px;background:#fff;text-align:left}
+.fam-loc-addr{font-size:15px;font-weight:800;color:#4a3220;line-height:1.45;word-break:break-all}
+.fam-loc-coarse{display:inline-block;margin-left:6px;font-size:11px;font-weight:600;color:#c05a12;background:#fff3e4;border-radius:5px;padding:1px 5px;vertical-align:middle}
+.fam-loc-coord{font-size:12px;color:#9a8470;margin-top:4px}
+.fam-loc-go{font-size:13px;color:#d9762b;font-weight:700;margin-top:6px}
 .fam-photo{max-width:100%;max-height:240px;border-radius:14px;border:1px solid var(--line);display:block;cursor:zoom-in}
 .fam-voice{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 16px;font-size:15px;color:var(--brown);max-width:100%;text-align:left;cursor:pointer}
 .fam-chat-row.mine .fam-voice{background:var(--orange);border-color:var(--orange);color:#fff}
