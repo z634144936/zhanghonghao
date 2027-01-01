@@ -61,7 +61,10 @@ public class NativeVoice extends Plugin {
     // v47：真人音色 TTS —— 讯飞在线语音合成 WebAPI（精品音色）
     private static final String TTS_HOST = "tts-api.xfyun.cn";
     private static final String TTS_PATH = "/v2/tts";
-    private static final String TTS_VOICE = "aisjinger"; // 精品女声·静儿，自然温暖
+    private static final String TTS_VOICE = "aisjinger";     // 精品女声·静儿（普通话，自然温暖）
+    // v99：讯飞已授权的四川话真人音色「川妹子」，与普通话静儿为不同音库。
+    //      实测 code=0、PCM 与 aisjinger 明显不同，老人友好语速(speed 33~45)下合成稳定。
+    private static final String TTS_VOICE_SC = "x2_chuanmeizi"; // 四川话女声·川妹子
     private static final String APPID = "__XF_APPID__";
     private static final String APIKEY = "__XF_APIKEY__";
     private static final String APISECRET = "__XF_APISECRET__";
@@ -466,23 +469,34 @@ public class NativeVoice extends Plugin {
         // 每次先停掉上一段朗读，避免叠音
         stopTtsPlayback();
         final String ft = text; final float fr = rate; final float fv = vol;
+        // v99：按前端语言选择音色——zh-sc 用讯飞四川话真人音色「川妹子」，其余用普通话「静儿」。
+        //      川话音色若合成失败（如授权/网络波动），先回退普通话真人音色，再降级系统音。
+        final boolean sc = "zh-sc".equalsIgnoreCase(call.getString("lang", ""));
         new Thread(() -> {
             try {
-                byte[] mp3 = synthesizeTts(ft, fr);
-                if (mp3 == null || mp3.length < 128) throw new IOException("tts-empty-audio");
-                ev("真人音色合成成功 " + (mp3.length / 1024) + "KB");
-                playTts(mp3, fv, call);
+                byte[] pcm = synthesizeTts(ft, fr, sc ? TTS_VOICE_SC : TTS_VOICE);
+                if (pcm == null || pcm.length < 128) throw new IOException("tts-empty-audio");
+                ev((sc ? "四川话" : "普通话") + "真人音色合成成功 " + (pcm.length / 1024) + "KB");
+                playTts(pcm, fv, call);
             } catch (Throwable t) {
-                Log.w(TAG, "xfyun TTS failed, fallback system: " + safeMsg(t));
-                ev("真人音色失败，降级系统音:" + safeMsg(t));
-                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> speakSystem(ft, fr, fv, call));
+                Log.w(TAG, (sc ? "Sichuan" : "Mandarin") + " TTS failed, try fallback voice: " + safeMsg(t));
+                ev("川话音色失败，回退普通话:" + safeMsg(t));
+                try {
+                    byte[] pcm = synthesizeTts(ft, fr, TTS_VOICE);
+                    if (pcm == null || pcm.length < 128) throw new IOException("tts-empty-audio");
+                    playTts(pcm, fv, call);
+                } catch (Throwable t2) {
+                    Log.w(TAG, "xfyun TTS failed, fallback system: " + safeMsg(t2));
+                    ev("真人音色失败，降级系统音:" + safeMsg(t2));
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> speakSystem(ft, fr, fv, call));
+                }
             }
         }, "nsws-tts").start();
     }
 
     /* 讯飞在线语音合成 WebAPI：握手 -> 发合成请求 -> 收 MP3 分片 -> 拼成完整字节。
        与 ASR 完全独立的 socket，不碰 recognizing/settled 等识别状态。 */
-    private byte[] synthesizeTts(String text, float rate) throws Exception {
+    private byte[] synthesizeTts(String text, float rate, String vcn) throws Exception {
         String date = rfc1123Now();
         String signData = "host: " + TTS_HOST + "\ndate: " + date + "\nGET " + TTS_PATH + " HTTP/1.1";
         String sig = hmacSha256(signData, APISECRET);
@@ -521,7 +535,7 @@ public class NativeVoice extends Plugin {
             // 不传 tte -> "新年产却还郭熙蝶划付洪山堆毯"；传 tte=utf8 -> 原文完全一致）。
             biz.put("aue", "raw");
             biz.put("auf", "audio/L16;rate=16000");
-            biz.put("vcn", TTS_VOICE);               // 精品女声
+            biz.put("vcn", vcn);                     // v99：按语言选川话/普通话真人音色
             biz.put("tte", "utf8");                  // v49：文本按 UTF-8 解读，根治乱码
             // rate 前端传 0.72(慢)/0.85(正常)/1.0(快)；讯飞 speed 0-100，默认50
             int speed = Math.round((rate - 0.72f) / 0.28f * 34f) + 33; // 33..67
@@ -677,7 +691,7 @@ public class NativeVoice extends Plugin {
         ret.put("eventAgeMs", lastEventAt > 0 ? (System.currentTimeMillis() - lastEventAt) : -1);
         ret.put("partialText", partialText == null ? "" : partialText);
         ret.put("recognizing", recognizing.get());
-        ret.put("ttsEngine", "xfyun-online:" + TTS_VOICE);
+        ret.put("ttsEngine", "xfyun-online:" + TTS_VOICE + "/" + TTS_VOICE_SC);
         ret.put("ttsPlaying", ttsPlaying);
         boolean mic = false;
         try {
