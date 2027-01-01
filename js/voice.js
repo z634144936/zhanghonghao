@@ -171,7 +171,8 @@ function analyzeEmotion(text,baseSpeed){
     out.push({
       text:t,
       speed:emoClamp(base+(d.speed||0),18,85),
-      pitch:emoClamp(50+(d.pitch||0)+tail,22,80),
+      // v101：默认男孩音色用青年男声「许久」，音高基准略抬到 54 让听感更清亮少年
+      pitch:emoClamp(54+(d.pitch||0)+tail,22,80),
       volume:emoClamp(50+(d.volume||0),22,80),
       pauseMs:emo?emo.pause:(/[，,]$/.test(t)?130:180),
       emo:emo?emo.id:'plain'

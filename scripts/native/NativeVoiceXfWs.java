@@ -66,11 +66,12 @@ public class NativeVoice extends Plugin {
     // v99：讯飞已授权的四川话真人音色「川妹子」，与普通话静儿为不同音库。
     //      实测 code=0、PCM 与 aisjinger 明显不同，老人友好语速(speed 33~45)下合成稳定。
     private static final String TTS_VOICE_SC = "x2_chuanmeizi"; // 四川话女声·川妹子
-    // v100：讯飞已授权、实测独立音库的男孩/男声（音频 SHA 与静儿/川妹子均不同）。
-    //      aisbabyxu = 许宝宝·男孩童声，贴合"孙娃"设定，作为默认播报音色；
-    //      aisjiuxu  = 许久·青年男声，作为男声兜底。
-    private static final String TTS_VOICE_BOY = "aisbabyxu";  // 男孩童声·许宝宝
-    private static final String TTS_VOICE_MAN = "aisjiuxu";   // 青年男声·许久
+    // v101：v100 用 aisbabyxu(许小宝·少男童声) 真机听感仍偏女声，改为明确青年男声。
+    //      aisjiuxu  = 许久·青年男声（讯飞经典男声，辨识度高，作默认"男孩音色"）；
+    //      aisxiaoyu = 宇峰·青年男声（独立音库，作男声兜底）。
+    //      实测 aisjiuxu/aisxiaoyu/aisduoxu/xiaoyu 音频 SHA 各不相同，均为已授权独立男声。
+    private static final String TTS_VOICE_BOY = "aisjiuxu";   // 青年男声·许久（默认）
+    private static final String TTS_VOICE_MAN = "aisxiaoyu";  // 青年男声·宇峰（兜底）
     private static final String APPID = "__XF_APPID__";
     private static final String APIKEY = "__XF_APIKEY__";
     private static final String APISECRET = "__XF_APISECRET__";
@@ -469,13 +470,14 @@ public class NativeVoice extends Plugin {
     private String pickVoice(String voice, String lang) {
         String v = voice == null ? "" : voice.trim().toLowerCase(Locale.US);
         if ("sc".equals(v) || "chuanmeizi".equals(v) || TTS_VOICE_SC.equals(v)) return TTS_VOICE_SC;
-        if ("man".equals(v) || "jiuxu".equals(v) || TTS_VOICE_MAN.equals(v)) return TTS_VOICE_MAN;
+        if ("boy".equals(v) || "jiuxu".equals(v) || TTS_VOICE_BOY.equals(v)) return TTS_VOICE_BOY;
+        if ("man".equals(v) || "xiaoyu".equals(v) || TTS_VOICE_MAN.equals(v)) return TTS_VOICE_MAN;
         if ("girl".equals(v) || "jing'er".equals(v) || TTS_VOICE.equals(v)) return TTS_VOICE;
         return TTS_VOICE_BOY;
     }
     private String voiceLabel(String vcn) {
-        if (TTS_VOICE_BOY.equals(vcn)) return "男孩音色";
-        if (TTS_VOICE_MAN.equals(vcn)) return "青年男声";
+        if (TTS_VOICE_BOY.equals(vcn)) return "男孩音色·许久男声";
+        if (TTS_VOICE_MAN.equals(vcn)) return "青年男声·宇峰";
         if (TTS_VOICE_SC.equals(vcn)) return "四川话川妹子";
         return "普通话静儿";
     }
