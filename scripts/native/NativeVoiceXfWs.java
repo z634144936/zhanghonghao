@@ -11,6 +11,7 @@ import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.util.Log;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -65,6 +66,11 @@ public class NativeVoice extends Plugin {
     // v99：讯飞已授权的四川话真人音色「川妹子」，与普通话静儿为不同音库。
     //      实测 code=0、PCM 与 aisjinger 明显不同，老人友好语速(speed 33~45)下合成稳定。
     private static final String TTS_VOICE_SC = "x2_chuanmeizi"; // 四川话女声·川妹子
+    // v100：讯飞已授权、实测独立音库的男孩/男声（音频 SHA 与静儿/川妹子均不同）。
+    //      aisbabyxu = 许宝宝·男孩童声，贴合"孙娃"设定，作为默认播报音色；
+    //      aisjiuxu  = 许久·青年男声，作为男声兜底。
+    private static final String TTS_VOICE_BOY = "aisbabyxu";  // 男孩童声·许宝宝
+    private static final String TTS_VOICE_MAN = "aisjiuxu";   // 青年男声·许久
     private static final String APPID = "__XF_APPID__";
     private static final String APIKEY = "__XF_APIKEY__";
     private static final String APISECRET = "__XF_APISECRET__";
@@ -496,7 +502,7 @@ public class NativeVoice extends Plugin {
         // v100：前端可传 segments（按文字情感分析出的逐句语速/音高/音量/停顿）实现"有感情地读"；
         //      音色默认男孩童声 aisbabyxu；失败依次回退单段同音色 -> 青年男声 -> 系统音。
         final String vcn = pickVoice(call.getString("voice", ""), call.getString("lang", ""));
-        final JSONArray segs = call.optJSONArray("segments");
+        final JSArray segs = call.getArray("segments");
         final int baseSpeed = speedForRate(fr);
         final String label = voiceLabel(vcn);
         new Thread(() -> {
