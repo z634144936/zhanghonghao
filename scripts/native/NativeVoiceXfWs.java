@@ -509,7 +509,7 @@ public class NativeVoice extends Plugin {
             try {
                 byte[] pcm = synthesizeSegments(ft, segs, baseSpeed, 50, 50, vcn);
                 if (pcm == null || pcm.length < 128) throw new IOException("tts-empty-audio");
-                ev(label + (segs != null && segs.length() > 1 ? "·情感分段(" + segs.length + ")" : "")
+                ev(label + (segs != null && segs.length() > 1 ? "·情感分段(" + segs.length() + ")" : "")
                         + "合成成功 " + (pcm.length / 1024) + "KB");
                 playTts(pcm, fv, call);
             } catch (Throwable t) {
@@ -555,7 +555,7 @@ public class NativeVoice extends Plugin {
             byte[] part = synthesizeTts(t, sp, pi, vo, vcn);
             if (part != null && part.length > 0) { all.write(part); written++; }
             int pause = s.optInt("pauseMs", 0);
-            if (pause > 0 && pause < 1500 && i < segs.length - 1 && written > 0) {
+            if (pause > 0 && pause < 1500 && i < segs.length() - 1 && written > 0) {
                 // 16kHz / 16bit / mono = 32 字节每毫秒
                 all.write(new byte[(int) (pause * 32L)]);
             }
