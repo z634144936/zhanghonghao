@@ -458,6 +458,30 @@ public class NativeVoice extends Plugin {
     }
 
     /* ---------------- TTS（v47：讯飞在线真人音色，失败降级系统合成音） ---------------- */
+    /* v100：按请求选定音色；默认男孩童声 aisbabyxu。
+       voice 可选：boy(默认)/man(青年男声)/sc(四川话川妹子)/girl(普通话静儿)。 */
+    private String pickVoice(String voice, String lang) {
+        String v = voice == null ? "" : voice.trim().toLowerCase(Locale.US);
+        if ("sc".equals(v) || "chuanmeizi".equals(v) || TTS_VOICE_SC.equals(v)) return TTS_VOICE_SC;
+        if ("man".equals(v) || "jiuxu".equals(v) || TTS_VOICE_MAN.equals(v)) return TTS_VOICE_MAN;
+        if ("girl".equals(v) || "jing'er".equals(v) || TTS_VOICE.equals(v)) return TTS_VOICE;
+        return TTS_VOICE_BOY;
+    }
+    private String voiceLabel(String vcn) {
+        if (TTS_VOICE_BOY.equals(vcn)) return "男孩音色";
+        if (TTS_VOICE_MAN.equals(vcn)) return "青年男声";
+        if (TTS_VOICE_SC.equals(vcn)) return "四川话川妹子";
+        return "普通话静儿";
+    }
+    private int speedForRate(float rate) {
+        int speed = Math.round((rate - 0.72f) / 0.28f * 34f) + 33; // 33..67
+        return speed < 0 ? 0 : (speed > 100 ? 100 : speed);
+    }
+    private int optClamped(JSONObject o, String k, int def, int lo, int hi) {
+        int v = o.optInt(k, def);
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+
     @PluginMethod
     public void speak(PluginCall call) {
         String text = call.getString("text", "");
@@ -469,34 +493,74 @@ public class NativeVoice extends Plugin {
         // 每次先停掉上一段朗读，避免叠音
         stopTtsPlayback();
         final String ft = text; final float fr = rate; final float fv = vol;
-        // v99：按前端语言选择音色——zh-sc 用讯飞四川话真人音色「川妹子」，其余用普通话「静儿」。
-        //      川话音色若合成失败（如授权/网络波动），先回退普通话真人音色，再降级系统音。
-        final boolean sc = "zh-sc".equalsIgnoreCase(call.getString("lang", ""));
+        // v100：前端可传 segments（按文字情感分析出的逐句语速/音高/音量/停顿）实现"有感情地读"；
+        //      音色默认男孩童声 aisbabyxu；失败依次回退单段同音色 -> 青年男声 -> 系统音。
+        final String vcn = pickVoice(call.getString("voice", ""), call.getString("lang", ""));
+        final JSONArray segs = call.optJSONArray("segments");
+        final int baseSpeed = speedForRate(fr);
+        final String label = voiceLabel(vcn);
         new Thread(() -> {
             try {
-                byte[] pcm = synthesizeTts(ft, fr, sc ? TTS_VOICE_SC : TTS_VOICE);
+                byte[] pcm = synthesizeSegments(ft, segs, baseSpeed, 50, 50, vcn);
                 if (pcm == null || pcm.length < 128) throw new IOException("tts-empty-audio");
-                ev((sc ? "四川话" : "普通话") + "真人音色合成成功 " + (pcm.length / 1024) + "KB");
+                ev(label + (segs != null && segs.length() > 1 ? "·情感分段(" + segs.length + ")" : "")
+                        + "合成成功 " + (pcm.length / 1024) + "KB");
                 playTts(pcm, fv, call);
             } catch (Throwable t) {
-                Log.w(TAG, (sc ? "Sichuan" : "Mandarin") + " TTS failed, try fallback voice: " + safeMsg(t));
-                ev("川话音色失败，回退普通话:" + safeMsg(t));
+                Log.w(TAG, label + " TTS failed, try fallback: " + safeMsg(t));
+                ev(label + "合成失败，回退单段:" + safeMsg(t));
                 try {
-                    byte[] pcm = synthesizeTts(ft, fr, TTS_VOICE);
+                    byte[] pcm = synthesizeTts(ft, baseSpeed, 50, 50, vcn);
                     if (pcm == null || pcm.length < 128) throw new IOException("tts-empty-audio");
                     playTts(pcm, fv, call);
                 } catch (Throwable t2) {
-                    Log.w(TAG, "xfyun TTS failed, fallback system: " + safeMsg(t2));
-                    ev("真人音色失败，降级系统音:" + safeMsg(t2));
-                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> speakSystem(ft, fr, fv, call));
+                    Log.w(TAG, label + " fallback single failed, try man voice: " + safeMsg(t2));
+                    ev("男孩音色失败，回退青年男声:" + safeMsg(t2));
+                    try {
+                        byte[] pcm = synthesizeTts(ft, baseSpeed, 50, 50, TTS_VOICE_MAN);
+                        if (pcm == null || pcm.length < 128) throw new IOException("tts-empty-audio");
+                        playTts(pcm, fv, call);
+                    } catch (Throwable t3) {
+                        Log.w(TAG, "xfyun TTS failed, fallback system: " + safeMsg(t3));
+                        ev("真人音色失败，降级系统音:" + safeMsg(t3));
+                        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> speakSystem(ft, fr, fv, call));
+                    }
                 }
             }
         }, "nsws-tts").start();
     }
 
+    /* v100：按前端情感韵律分段逐句合成，段间插入静音停顿，拼成一条 PCM 播放。
+       标准 /v2/tts 无独立 emotion 字段，情感由 speed/pitch/volume + 停顿起伏表达。 */
+    private byte[] synthesizeSegments(String fallbackText, JSONArray segs,
+                                      int baseSpeed, int basePitch, int baseVolume, String vcn) throws Exception {
+        if (segs == null || segs.length() == 0)
+            return synthesizeTts(fallbackText, baseSpeed, basePitch, baseVolume, vcn);
+        ByteArrayOutputStream all = new ByteArrayOutputStream();
+        int written = 0;
+        for (int i = 0; i < segs.length(); i++) {
+            JSONObject s = segs.optJSONObject(i);
+            if (s == null) continue;
+            String t = s.optString("text", "");
+            if (t == null || t.trim().isEmpty()) continue;
+            int sp = optClamped(s, "speed", baseSpeed, 15, 85);
+            int pi = optClamped(s, "pitch", basePitch, 20, 80);
+            int vo = optClamped(s, "volume", baseVolume, 20, 80);
+            byte[] part = synthesizeTts(t, sp, pi, vo, vcn);
+            if (part != null && part.length > 0) { all.write(part); written++; }
+            int pause = s.optInt("pauseMs", 0);
+            if (pause > 0 && pause < 1500 && i < segs.length - 1 && written > 0) {
+                // 16kHz / 16bit / mono = 32 字节每毫秒
+                all.write(new byte[(int) (pause * 32L)]);
+            }
+        }
+        if (written == 0) throw new IOException("tts-empty-segments");
+        return all.toByteArray();
+    }
+
     /* 讯飞在线语音合成 WebAPI：握手 -> 发合成请求 -> 收 MP3 分片 -> 拼成完整字节。
        与 ASR 完全独立的 socket，不碰 recognizing/settled 等识别状态。 */
-    private byte[] synthesizeTts(String text, float rate, String vcn) throws Exception {
+    private byte[] synthesizeTts(String text, int speed, int pitch, int volume, String vcn) throws Exception {
         String date = rfc1123Now();
         String signData = "host: " + TTS_HOST + "\ndate: " + date + "\nGET " + TTS_PATH + " HTTP/1.1";
         String sig = hmacSha256(signData, APISECRET);
@@ -535,14 +599,12 @@ public class NativeVoice extends Plugin {
             // 不传 tte -> "新年产却还郭熙蝶划付洪山堆毯"；传 tte=utf8 -> 原文完全一致）。
             biz.put("aue", "raw");
             biz.put("auf", "audio/L16;rate=16000");
-            biz.put("vcn", vcn);                     // v99：按语言选川话/普通话真人音色
+            biz.put("vcn", vcn);                     // v100：按 voice 选男孩/男声/川妹子/静儿
             biz.put("tte", "utf8");                  // v49：文本按 UTF-8 解读，根治乱码
-            // rate 前端传 0.72(慢)/0.85(正常)/1.0(快)；讯飞 speed 0-100，默认50
-            int speed = Math.round((rate - 0.72f) / 0.28f * 34f) + 33; // 33..67
-            if (speed < 0) speed = 0; if (speed > 100) speed = 100;
+            // v100：语速/音高/音量由前端情感韵律分析逐句给出，实测三参数均真实生效
             biz.put("speed", speed);
-            biz.put("volume", 50);
-            biz.put("pitch", 50);
+            biz.put("volume", volume);
+            biz.put("pitch", pitch);
             biz.put("bgs", 0);
             biz.put("reg", "0");
             JSONObject data = new JSONObject();
@@ -691,7 +753,7 @@ public class NativeVoice extends Plugin {
         ret.put("eventAgeMs", lastEventAt > 0 ? (System.currentTimeMillis() - lastEventAt) : -1);
         ret.put("partialText", partialText == null ? "" : partialText);
         ret.put("recognizing", recognizing.get());
-        ret.put("ttsEngine", "xfyun-online:" + TTS_VOICE + "/" + TTS_VOICE_SC);
+        ret.put("ttsEngine", "xfyun-online:" + TTS_VOICE_BOY + "/" + TTS_VOICE_MAN + "/" + TTS_VOICE_SC + "/" + TTS_VOICE);
         ret.put("ttsPlaying", ttsPlaying);
         boolean mic = false;
         try {

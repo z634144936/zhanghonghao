@@ -89,7 +89,7 @@ const SC_WORDS=[
   ['非常好','巴适得很'],['太好了','巴适惨了'],['好极了','巴适惨了'],['特别好','巴适得很'],
   ['不知怎么','不晓得咋个'],['为什么呢','为啥子喃'],['怎么回事','咋个回事'],
   ['吃过饭了吗','吃过饭没得'],['吃饭了吗','吃饭没得'],['吃了饭没有','吃过饭没得'],
-  ['注意身体','保重身体哦'],['保重身体','保重身体'],['多穿点衣服','多穿点衣裳哦'],
+  ['注意身体哦','保重身体哦'],['注意身体','保重身体哦'],['保重身体','保重身体'],['多穿点衣服','多穿点衣裳哦'],
   ['不着急','莫慌嘛'],['别担心','莫担心噻'],['没关系','莫得事'],['没问题','莫得问题'],
   // —— 疑问/指代 ——
   ['干什么','做啥子'],['怎么样','咋个样'],['为什么','为啥子'],['在哪里','在哪儿'],
@@ -121,6 +121,65 @@ function toSichuanDialect(text){
 /* 供 App 层复用（口型按原文即可，这里导出便于诊断） */
 function dialectText(text,lang){ return lang==='zh-sc'?toSichuanDialect(text):String(text==null?'':text); }
 
+/* ============================================================
+   v100：情感韵律分析 —— "根据文字有感情地读"
+   ------------------------------------------------------------
+   讯飞标准 /v2/tts 无独立 emotion 字段，但 speed/pitch/volume
+   实测均真实生效（不同值音频哈希与时长不同）。这里按标点切句，
+   再按语义情绪（祝福/夸赞/关切/安慰/疑问/亲昵）给每句分配语速、
+   音高、音量与句间停顿，交给原生逐句合成拼接，形成抑扬顿挫。
+   ============================================================ */
+const EMOTION_RULES=[
+  {id:'bless',  re:/(新年|生日|恭喜|祝你|快乐|吉祥|安康|万事如意|身体健康)/,
+                d:{speed:+3,pitch:+8,volume:+6},pause:240},
+  {id:'praise', re:/(巴适|安逸|好吃惨了|好耍惨了|太好了|好极了|真棒|厉害|漂亮|乖惨|[！!])/,
+                d:{speed:+5,pitch:+10,volume:+6},pause:230},
+  {id:'care',   re:/(保重|注意身体|多穿|多喝|别担心|莫担心|别着急|莫慌|慢慢|小心|早点休息|吃饭没得|吃过饭|吃饭了吗|照顾好)/,
+                d:{speed:-9,pitch:-4,volume:-3},pause:220},
+  {id:'comfort',re:/(没事|莫得事|没关系|别怕|莫怕|不要紧|放心)/,
+                d:{speed:-6,pitch:-2,volume:-2},pause:200},
+  {id:'ask',    re:/([？?])|([吗呢][，。！!]?$)|^(啥子|咋个|为什么|为啥子|在哪|有没有|是不是)/,
+                d:{speed:-2,pitch:+7,volume:+2},pause:250},
+  {id:'dear',   re:/(孙娃儿|乖孙|想你|亲亲|宝贝|娃儿|爷爷|奶奶|外公|外婆)/,
+                d:{speed:-3,pitch:+5,volume:+1},pause:180}
+];
+function emoClamp(v,lo,hi){ return v<lo?lo:(v>hi?hi:Math.round(v)); }
+function emotionOf(s){
+  for(let i=0;i<EMOTION_RULES.length;i++) if(EMOTION_RULES[i].re.test(s)) return EMOTION_RULES[i];
+  return null;
+}
+function analyzeEmotion(text,baseSpeed){
+  const src=String(text==null?'':text).trim();
+  if(!src) return [];
+  const base=(typeof baseSpeed==='number'&&isFinite(baseSpeed))?baseSpeed:49;
+  let parts=src.match(/[^。！？!?；;…]+[。！？!?；;…]*/g);
+  if(!parts||!parts.length) parts=[src];
+  // 单句过长时在逗号处轻拆，最多 4 段，平衡情感起伏与合成延迟
+  if(parts.length===1&&parts[0].length>24){
+    const c=parts[0].replace(/([，,])/g,'$1\n').split('\n').map(x=>x.trim()).filter(Boolean);
+    if(c.length>=2&&c.length<=4) parts=c;
+  }
+  parts=parts.slice(0,4);
+  const out=[];
+  for(let i=0;i<parts.length;i++){
+    const t=parts[i].trim();
+    if(!t) continue;
+    const emo=emotionOf(t);
+    const d=emo?emo.d:{speed:0,pitch:0,volume:0};
+    // 疑问/感叹句尾略扬，陈述句尾微收，读出轻重起伏
+    const tail=/[？?！!]$/.test(t)?4:(/[。；;]$/.test(t)?-3:0);
+    out.push({
+      text:t,
+      speed:emoClamp(base+(d.speed||0),18,85),
+      pitch:emoClamp(50+(d.pitch||0)+tail,22,80),
+      volume:emoClamp(50+(d.volume||0),22,80),
+      pauseMs:emo?emo.pause:(/[，,]$/.test(t)?130:180),
+      emo:emo?emo.id:'plain'
+    });
+  }
+  return out;
+}
+
 /* TTS 朗读：返回 Promise<boolean> */
 async function speak(text,opts){
   opts=opts||{};
@@ -128,11 +187,16 @@ async function speak(text,opts){
   const nv=getNativePlugin();
   if(nv){
     try{
-      // v99：把原始方言码(lang)透传给原生，原生据此选讯飞四川话「川妹子」或普通话「静儿」；
-      // 此前传 langMap 后的 'zh-CN'，方言信息丢失，导致真机一直用普通话音色念川普词。
+      // v100：默认男孩音色(voice:'boy') + 逐句情感韵律分段(segments)，
+      //       原生据此合成带语气起伏的音频；仍透传原始 lang 保留扩展能力。
+      const rate=opts.speed===1?0.72:(opts.speed===2?1.0:0.85);
+      const baseSpeed=emoClamp(Math.round((rate-0.72)/0.28*34)+33,18,85);
+      const segments=analyzeEmotion(spoken,baseSpeed);
       await nv.speak({
         text:spoken, lang:opts.lang||'zh-cn',
-        rate:opts.speed===1?0.72:(opts.speed===2?1.0:0.85),
+        voice:opts.voice||'boy',
+        segments:segments.length?segments:undefined,
+        rate:rate,
         volume:(opts.volume??70)/100
       });
       return true;
@@ -228,5 +292,5 @@ function createRecognizer(lang,onResult,onError){
 }
 
 /* app.js 里 onresult 用的是 e.results[0][0].transcript；原生分支上面已包装成同结构 */
-global.Voice={speak,stopSpeak,createRecognizer,currentProvider,setProvider,nativeReady,getNativePlugin,toSichuanDialect,dialectText};
+global.Voice={speak,stopSpeak,createRecognizer,currentProvider,setProvider,nativeReady,getNativePlugin,toSichuanDialect,dialectText,analyzeEmotion,emotionOf};
 })(window);
